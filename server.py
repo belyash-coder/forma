@@ -66,7 +66,7 @@ def health():
 def status():
     with db() as c:
         c.execute("SELECT 1")
-    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.19"}
+    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.19.2"}
 
 @app.post("/api/logout")
 def logout():
@@ -258,6 +258,16 @@ def active_plan():
     with db() as c:
         row=c.execute("SELECT body FROM records WHERE name='active_plan'").fetchone()
     return {"plan":json.loads(row[0]) if row else None}
+
+import repdb
+
+@app.get("/api/catalog/status", dependencies=[Depends(auth)])
+def catalog_status():
+    try:
+        rows = repdb.load()
+        return {"count":len(rows),"source":"RepDB","ready":True}
+    except (OSError,ValueError,KeyError,TypeError,httpx.HTTPError):
+        raise HTTPException(503,"Exercise catalog unavailable")
 
 @app.get("/")
 def index():
