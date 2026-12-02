@@ -66,7 +66,7 @@ def health():
 def status():
     with db() as c:
         c.execute("SELECT 1")
-    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.19.4"}
+    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.19.5"}
 
 @app.post("/api/logout")
 def logout():
@@ -172,7 +172,8 @@ class IntakeResult(BaseModel):
     message: str = Field(min_length=1,max_length=2500)
     profile: dict = Field(default_factory=dict)
 class PlanExercise(BaseModel):
-    id: Literal["bench","pulldown","shoulder","row","curl","triceps","squat","rdl","legpress","legcurl","calf"]
+    id: str = Field(min_length=1,max_length=150)
+    name_ru: str = Field(default="",max_length=180)
     sets: int = Field(ge=1,le=4)
     reps: int = Field(ge=5,le=20)
     rest: int = Field(ge=60,le=240)
@@ -187,11 +188,11 @@ class PlanOutput(BaseModel):
 class PlanRequest(BaseModel):
     profile: dict
     weekdays: list[int] = Field(min_length=1,max_length=5)
-def structured(prompt, data, schema, tokens=3000):
+def structured(prompt, data, schema, tokens=3000, max_input=45000):
     global last_request
     if not KEY or not MODEL:
         raise HTTPException(503,"OpenRouter is not configured")
-    if len(json.dumps(data,ensure_ascii=False)) > 45000:
+    if len(json.dumps(data,ensure_ascii=False)) > max_input:
         raise HTTPException(413,"Request too large")
     with lock:
         if time.monotonic()-last_request<2:
@@ -223,7 +224,18 @@ def generate_plan(req: PlanRequest):
     if len(set(req.weekdays))!=len(req.weekdays) or any(d not in range(5) for d in req.weekdays):
         raise HTTPException(422,"Choose unique weekdays Monday-Friday")
     prompt="""Составь осторожную стартовую недельную силовую программу для взрослого по подтверждённому профилю. Используй только ID из каталога, только доступное оборудование, учитывай ограничения, опыт и восстановление. Не назначай рабочие веса без данных; оставь подбор фактического веса пользователю. Только выбранные дни (0=понедельник), остальные отдых. Не назначай упражнения через боль, не давай медицинского допуска. Если подходящий план невозможен, верни пустой days, сервер отклонит. JSON: {"explanation":"краткое обоснование на русском","days":[{"day":0,"title":"название","minutes":45,"exercises":[{"id":"row","sets":2,"reps":10,"rest":90}]}]}. Не дублируй упражнения в одном дне. Не превышай 18 рабочих подходов в день."""
-    result=structured(prompt,{"profile":req.profile,"weekdays":req.weekdays,"catalog":CATALOG},PlanOutput,4000)
+    catalog=catalog_rows()
+    # Numeric aliases keep all 708 candidates within a modest prompt.
+    # The model selects only these aliases; the server resolves real RepDB IDs.
+    aliases={str(i):slug for i,slug in enumerate(catalog,1)}
+    compact="\n".join("|".join((alias,catalog[slug]["name_en"],str(catalog[slug].get("equipment") or "bodyweight"),",".join(catalog[slug].get("primary_muscles",[])))) for alias,slug in aliases.items())
+    prompt += " Каталог RepDB: каждая строка имеет формат id|английское название|оборудование|мышцы. Все упражнения доступны для выбора, но выбирай только подходящие профилю. В поле id указывай числовой псевдоним строкой. Добавь name_ru — точное общепринятое русское название выбранного упражнения, не меняя вариант движения. Не ограничивайся прежним каталогом. Не выбирай статические, кардио и другие упражнения на время: данный экран пока поддерживает только повторения. Не называй программу безопасной или лечебной. Не завышай продолжительность."
+    result=structured(prompt,{"profile":req.profile,"weekdays":req.weekdays,"catalog":compact},PlanOutput,5000,180000)
+    for day in result.days:
+        for e in day.exercises:
+            if e.id not in aliases or not e.name_ru.strip():
+                raise HTTPException(502,"OpenRouter: неизвестное упражнение или отсутствует название")
+            e.id=aliases[e.id]
     if sorted(d.day for d in result.days)!=sorted(req.weekdays):
         raise HTTPException(502,"OpenRouter: план не соответствует выбранным дням")
     for d in result.days:
@@ -232,26 +244,43 @@ def generate_plan(req: PlanRequest):
     plan=result.model_dump()
     for day in plan["days"]:
         for e in day["exercises"]:
-            e["name"],e["muscle"],e["equipment"]=CATALOG[e["id"]]
+            enrich_plan_exercise(e)
+    # Store the exact generated proposal; acceptance cannot substitute a different plan.
+    plan["proposal_id"]=secrets.token_urlsafe(18)
+    with db() as c:
+        c.execute("INSERT INTO records VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET body=excluded.body,updated=excluded.updated",("pending_plan",json.dumps({"plan":plan,"profile":req.profile},ensure_ascii=False),int(time.time())))
     return {"plan":plan}
+
+def enrich_plan_exercise(e):
+    # Old saved plans remain readable. New plans must use RepDB.
+    if e["id"] in CATALOG and not e.get("name_ru"):
+        e["name"],e["muscle"],e["equipment"]=CATALOG[e["id"]]
+        return
+    original=catalog_rows().get(e["id"])
+    if not original:
+        raise HTTPException(422,"Unknown RepDB exercise")
+    t=translated_cards().get(e["id"],{})
+    e["name"]=t.get("name") or e.get("name_ru") or original["name_en"]
+    e["muscle"]=" · ".join(t.get("primary") or [ru_term(x) for x in original.get("primary_muscles",[])])
+    e["equipment"]=t.get("equipment") or ru_term(original.get("equipment") or "bodyweight")
+    e["source"]="repdb"
 
 class AcceptedPlan(BaseModel):
     profile: dict
-    plan: PlanOutput
+    plan: dict
 @app.put("/api/plan/accept",dependencies=[Depends(auth)])
 def accept_plan(req: AcceptedPlan):
-    plan=req.plan.model_dump()
-    if len(set(d.day for d in req.plan.days))!=len(req.plan.days):
-        raise HTTPException(422,"Duplicate days")
-    for day in plan["days"]:
-        if sum(e["sets"] for e in day["exercises"])>18 or len(set(e["id"] for e in day["exercises"]))!=len(day["exercises"]):
-            raise HTTPException(422,"Invalid volume")
-        for e in day["exercises"]:
-            e["name"],e["muscle"],e["equipment"]=CATALOG[e["id"]]
-    now=int(time.time())
     with db() as c:
-        for name,body in [("profile",req.profile),("active_plan",plan)]:
+        c.execute("BEGIN IMMEDIATE")
+        row=c.execute("SELECT body FROM records WHERE name='pending_plan'").fetchone()
+        pending=json.loads(row[0]) if row else None
+        if not pending or pending["plan"]!=req.plan or pending["profile"]!=req.profile:
+            raise HTTPException(409,"Proposal expired or changed. Generate a new plan.")
+        plan=pending["plan"]
+        now=int(time.time())
+        for name,body in [("profile",pending["profile"]),("active_plan",plan)]:
             c.execute("INSERT INTO records VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET body=excluded.body,updated=excluded.updated",(name,json.dumps(body,ensure_ascii=False),now))
+        c.execute("DELETE FROM records WHERE name='pending_plan'")
     return {"plan":plan}
 @app.get("/api/plan/active",dependencies=[Depends(auth)])
 def active_plan():
