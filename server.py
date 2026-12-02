@@ -66,7 +66,7 @@ def health():
 def status():
     with db() as c:
         c.execute("SELECT 1")
-    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.19.2"}
+    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.19.3"}
 
 @app.post("/api/logout")
 def logout():
@@ -268,6 +268,35 @@ def catalog_status():
         return {"count":len(rows),"source":"RepDB","ready":True}
     except (OSError,ValueError,KeyError,TypeError,httpx.HTTPError):
         raise HTTPException(503,"Exercise catalog unavailable")
+
+def catalog_rows():
+    try:
+        return repdb.load()
+    except (OSError,ValueError,KeyError,TypeError,httpx.HTTPError):
+        raise HTTPException(503,"Exercise catalog unavailable")
+
+@app.get("/api/catalog/search",dependencies=[Depends(auth)])
+def catalog_search(q: str="",offset: int=0):
+    q=q.strip().casefold()[:120]
+    rows=[e for e in catalog_rows().values() if not q or q in (e["name_en"]+" "+e["id"]+" "+str(e.get("equipment",""))+" "+str(e.get("primary_muscles",[]))).casefold()]
+    offset=max(0,offset)
+    return {"total":len(rows),"items":[{"id":e["id"],"name":e["name_en"],"equipment":e.get("equipment"),"muscles":e.get("primary_muscles",[])} for e in rows[offset:offset+30]]}
+
+@app.get("/api/catalog/exercise/{slug}",dependencies=[Depends(auth)])
+def catalog_exercise(slug: str):
+    e=catalog_rows().get(slug)
+    if not e:
+        raise HTTPException(404,"Exercise not found")
+    return {"id":slug,"name":e["name_en"],"description":e.get("description_en",""),"equipment":e.get("equipment"),"primary":e.get("primary_muscles",[]),"secondary":e.get("secondary_muscles",[]),"instructions":e.get("instructions_en",[]),"tips":e.get("tips_en",[]),"poses":[p for p in ("start","peak","main") if p in e.get("images",{}).get("flat",{})]}
+
+@app.get("/api/catalog/image/{slug}/{pose}",dependencies=[Depends(auth)])
+def catalog_image(slug: str,pose: Literal["start","peak","main"]):
+    try:
+        return FileResponse(repdb.image(slug,pose),media_type="image/webp")
+    except KeyError:
+        raise HTTPException(404,"Illustration not found")
+    except (OSError,ValueError,TypeError,httpx.HTTPError):
+        raise HTTPException(503,"Illustration unavailable")
 
 @app.get("/")
 def index():
