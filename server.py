@@ -66,7 +66,7 @@ def health():
 def status():
     with db() as c:
         c.execute("SELECT 1")
-    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.18-beta"}
+    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.18.1"}
 
 @app.post("/api/logout")
 def logout():
@@ -116,8 +116,16 @@ def chat(payload: Chat):
             answer = response.json()["choices"][0]["message"]["content"]
             if not isinstance(answer,str) or not answer.strip():
                 raise ValueError("Empty response")
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-            raise HTTPException(502, "OpenRouter request failed")
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            reasons = {400:"Некорректный запрос или параметры модели",401:"API-ключ OpenRouter не принят",402:"Недостаточно средств или исчерпан лимит ключа",403:"Доступ запрещён провайдером или политикой доступа",404:"Модель или доступный провайдер не найдены",408:"Истекло время ожидания",429:"Лимит запросов OpenRouter",502:"Ошибка провайдера модели",503:"Модель или провайдер временно недоступны"}
+            raise HTTPException(502, f"OpenRouter HTTP {code}: {reasons.get(code, 'Ошибка внешнего API')}")
+        except httpx.TimeoutException:
+            raise HTTPException(502, "OpenRouter: превышено время ожидания ответа")
+        except httpx.RequestError as exc:
+            raise HTTPException(502, "OpenRouter: сетевая ошибка (" + type(exc).__name__ + ")")
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise HTTPException(502, "OpenRouter: получен пустой или неожиданный ответ модели")
         with db() as c:
             c.execute("INSERT INTO messages VALUES (?,?,?,?,?)",(payload.id,payload.topic,payload.text,answer,int(time.time())))
         return {"answer":answer}
