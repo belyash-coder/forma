@@ -1,5 +1,5 @@
 """Private in-app RepDB cache. No public dataset distribution."""
-import json, re, threading, os
+import json, re, threading, os, tempfile
 from pathlib import Path
 from urllib.parse import quote
 import httpx
@@ -50,16 +50,21 @@ def image(slug, pose):
     if not isinstance(rel,str) or not re.fullmatch(r"images/flat/[a-zA-Z0-9_-]+\.webp",rel):
         raise KeyError(pose)
     path = ROOT / rel
-    with LOCK:
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with httpx.Client(timeout=25,follow_redirects=True) as c:
-                r=c.get(BASE+quote(rel,safe="/"))
-                r.raise_for_status()
-                raw=r.content
-            if len(raw)>2_000_000 or raw[:4]!=b"RIFF" or raw[8:12]!=b"WEBP":
-                raise ValueError("Invalid image")
-            tmp=path.with_suffix(".tmp")
-            tmp.write_bytes(raw)
-            tmp.replace(path)
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with httpx.Client(timeout=12,follow_redirects=True) as c:
+        r=c.get(BASE+quote(rel,safe="/"))
+        r.raise_for_status()
+        raw=r.content
+    if len(raw)>2_000_000 or raw[:4]!=b"RIFF" or raw[8:12]!=b"WEBP":
+        raise ValueError("Invalid image")
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temporary=Path(handle.name)
+        try:
+            handle.write(raw)
+            handle.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
     return path
