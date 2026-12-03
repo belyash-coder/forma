@@ -1,6 +1,13 @@
-# FORMA 0.18 alpha — Coolify
-Deploy as a Dockerfile application from main, root directory /, port 8000.
-Use HTTPS. Set runtime secrets FORMA_PASSWORD (random >=16 chars), OPENROUTER_API_KEY, OPENROUTER_MODEL (exact OpenRouter model ID). Never commit secrets.
-Mount persistent storage at /data, writable by UID 10001. Health check /health. Back up /data using SQLite-safe backups.
-The public GitHub Pages demo remains separate; only the VPS origin supports API requests. API uses bearer authentication; no cross-origin access. Limit OpenRouter key budget.
-This alpha includes authenticated chat and record endpoints. It is not a validated training program generator. No real workouts until tests of safety, persistence and connectivity pass.
+# Развёртывание FORMA в Coolify
+
+Используй репозиторий `belyash-coder/forma`, ветку `main`, Dockerfile в корне и порт 8000. Оставь HTTPS и проверку доступности по `/health`. Сохрани текущий том `/data` с правом записи для uid 10001 и серверные переменные `FORMA_PASSWORD`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`.
+
+## Переход на 1.0
+
+1. Пересобери приложение и дождись успешной проверки `/health`.
+2. Открой FORMA по обычному HTTPS-адресу и проверь версию 1.0.0 в профиле. Дай открытым вкладкам и установленному приложению обновиться.
+3. Открой **Профиль → Данные → Начать с чистого листа**. Если программы ещё нет, воспользуйся действием **Сбросить данные** на первом экране. При необходимости скачай экспорт записей, которые остались только в этом браузере.
+4. Введи `СБРОСИТЬ` и нажми **Сбросить данные**. Сервер сначала создаст и проверит SQLite-копию в `/data/backups/before-reset-*.sqlite3`. После успешного сброса откроется знакомство с тренером.
+5. Пройди знакомство, проверь ограничения и оборудование, выбери тренировочные дни и прими первый план.
+
+Пересборка сама по себе данные не удаляет. После сброса другие устройства очищают старые локальные данные при подключении к серверу. Архив содержит личные данные, хранится в серверном томе и не выдаётся через веб-приложение. Для восстановления останови приложение, сохрани отдельную копию текущей базы и её журналов, затем восстанови SQLite-базу из архива штатными средствами SQLite до перезапуска.
