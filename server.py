@@ -68,7 +68,7 @@ def health():
 def status():
     with db() as c:
         c.execute("SELECT 1")
-    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.31.0"}
+    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.32.1"}
 
 @app.post("/api/logout")
 def logout():
@@ -348,6 +348,8 @@ class HistorySession(BaseModel):
     ended: int = Field(gt=0)
     title: str = Field(min_length=1,max_length=200)
     planDay: int | None = Field(default=None,ge=0,le=6)
+    scheduleKey: str | None = Field(default=None,pattern=r"^\d{4}-\d{2}-\d{2}$")
+    timeBudget: int | None = Field(default=None,ge=20,le=45)
     items: list[HistoryExercise] = Field(max_length=30)
     note: str = Field(default="",max_length=10000)
     warmupChecks: list[bool] = Field(default_factory=list,max_length=30)
@@ -763,9 +765,11 @@ def daily_note_context(c):
                         "hard_sets":sum(t["done"] and t.get("effort")=="hard" for e in s["items"] for t in e["sets"]),
                         "stopped":any(e.get("stopped") or e.get("pain") for e in s["items"])})
     key=hashlib.sha256(json.dumps([now.date().isoformat(),plan,profile,[(r[0],r[1]) for r in rows]],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
-    days=(plan or {}).get("days",[])
-    today=next((d for d in days if d["day"]==now.weekday()),None)
-    next_day=min((((d["day"]-now.weekday())%7 or 7,d) for d in days),key=lambda x:x[0],default=None)
+    from datetime import timedelta
+    changes=schedule_record(c,plan)["changes"] if plan else []
+    key=hashlib.sha256((key+json.dumps(changes,sort_keys=True)).encode()).hexdigest()
+    today=schedule_at(plan,changes,now.date().isoformat()) if plan else None
+    next_day=next(((i,d) for i in range(1,15) if (d:=schedule_at(plan,changes,(now.date()+timedelta(days=i)).isoformat()))),None) if plan else None
     data={"date":now.date().isoformat(),"today":today,"next_workout_in_days":next_day[0] if next_day else None,
           "recent_workouts":history,"profile":profile}
     return key,data,plan
@@ -797,6 +801,105 @@ def daily_coach_note():
         return result
     finally:
         daily_note_lock.release()
+
+class ScheduleMove(BaseModel):
+    from_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    to_date: str | None = Field(default=None,pattern=r"^\d{4}-\d{2}-\d{2}$")
+    source_day: int = Field(ge=0,le=6)
+
+class ScheduleWrite(BaseModel):
+    plan_id: str | None = None
+    revision: int = Field(ge=0)
+    changes: list[ScheduleMove] = Field(max_length=400)
+
+def schedule_record(c,plan):
+    r=record_value(c,"schedule32")
+    return r if r and r.get("plan_id")==plan.get("proposal_id") else {"plan_id":plan.get("proposal_id"),"revision":0,"changes":[]}
+
+def schedule_at(plan,changes,date):
+    from datetime import date as Date
+    day=next((d for d in plan["days"] if d["day"]==Date.fromisoformat(date).weekday()),None)
+    for x in changes:
+        if x["from_date"]==date:
+            day=None
+        if x["to_date"]==date:
+            day=next((d for d in plan["days"] if d["day"]==x["source_day"]),None)
+    return day
+
+@app.get("/api/schedule",dependencies=[Depends(auth)])
+def get_schedule():
+    with db() as c:
+        plan=record_value(c,"active_plan")
+        if not plan:
+            raise HTTPException(422,"No active plan")
+        return schedule_record(c,plan)
+
+@app.put("/api/schedule",dependencies=[Depends(auth)])
+def put_schedule(req: ScheduleWrite):
+    from datetime import date
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        plan=record_value(c,"active_plan")
+        if not plan or req.plan_id!=plan.get("proposal_id"):
+            raise HTTPException(409,"Plan changed")
+        old=schedule_record(c,plan)
+        changes=[x.model_dump() for x in req.changes]
+        if changes==old["changes"]:
+            return old
+        if old["revision"]!=req.revision:
+            raise HTTPException(409,"Schedule revision conflict")
+        if changes[:len(old["changes"])]!=old["changes"]:
+            raise HTTPException(422,"Schedule history must be preserved")
+        accepted=[]
+        for x in changes:
+            try:
+                a=date.fromisoformat(x["from_date"])
+                b=date.fromisoformat(x["to_date"]) if x["to_date"] else None
+            except ValueError:
+                raise HTTPException(422,"Invalid date")
+            source=schedule_at(plan,accepted,x["from_date"])
+            if not source or source["day"]!=x["source_day"] or (b and (a==b or schedule_at(plan,accepted,x["to_date"]))):
+                raise HTTPException(422,"Invalid schedule move")
+            accepted.append(x)
+        result={"plan_id":req.plan_id,"revision":old["revision"]+1,"changes":changes}
+        save_value(c,"schedule32",result)
+        return result
+
+class ShortChoice(BaseModel):
+    exercise_index: int = Field(ge=0,le=6)
+    sets: int = Field(ge=1,le=4)
+
+class ShortWorkout(BaseModel):
+    choices: list[ShortChoice] = Field(min_length=1,max_length=7)
+    reason: str = Field(min_length=1,max_length=400)
+
+class ShortRequest(BaseModel):
+    day: int = Field(ge=0,le=6)
+    minutes: Literal[20,30,45]
+
+def short_seconds(day,choices):
+    # Reserve time for preparation, warm-up sets, transitions and optional cooldown.
+    total=15*60
+    for x in choices:
+        e=day["exercises"][x.exercise_index]
+        total+=x.sets*(e.get("seconds") or 3*(e.get("reps_max") or e.get("reps") or 12))+max(0,x.sets-1)*e["rest"]+60
+    return total
+
+@app.post("/api/session/short",dependencies=[Depends(auth)])
+def short_workout(req: ShortRequest):
+    with db() as c:
+        plan=record_value(c,"active_plan")
+        profile=record_value(c,"profile")
+        recent=recent_workout_context(c)
+    day=next((d for d in (plan or {}).get("days",[]) if d["day"]==req.day),None)
+    if not day:
+        raise HTTPException(422,"No scheduled workout")
+    prompt="""Ты тренер FORMA. Выбери приоритетные упражнения только из исходного плана на указанное время. Индексы с нуля, порядок исходный. Не добавляй упражнений, не увеличивай подходы, вес, повторения или интенсивность, не сокращай отдых. Оставь время на разминку и спокойное завершение. Бюджет: 15 минут резерв плюс для каждого упражнения sets * (seconds или 3 * reps_max) + (sets-1)*rest + 60 секунд. Не обещай точное время и медицинскую безопасность. Если времени мало, лучше меньше упражнений. Учитывай профиль. reason кратко по-русски."""
+    result=structured(prompt,{"day":day,"minutes":req.minutes,"profile":profile,"recent":recent[:3]},ShortWorkout,1300,retry_validation=True)
+    ids=[x.exercise_index for x in result.choices]
+    if ids!=sorted(set(ids)) or any(i>=len(day["exercises"]) for i in ids) or any(x.sets>day["exercises"][x.exercise_index]["sets"] for x in result.choices) or short_seconds(day,result.choices)>req.minutes*60:
+        raise HTTPException(422,"Не удалось подобрать сокращённый вариант в заданное время")
+    return {"plan_id":plan.get("proposal_id"),"choices":[x.model_dump() for x in result.choices],"reason":result.reason,"minutes":req.minutes}
 
 class ReadinessRequest(BaseModel):
     day: int = Field(ge=0,le=6)
