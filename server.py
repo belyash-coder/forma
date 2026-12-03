@@ -68,7 +68,7 @@ def health():
 def status():
     with db() as c:
         c.execute("SELECT 1")
-    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.32.2"}
+    return {"connected": bool(KEY and MODEL), "model": MODEL, "version": "0.34.0"}
 
 @app.post("/api/logout")
 def logout():
@@ -114,6 +114,54 @@ def record_value(c,name):
 def save_value(c,name,value):
     c.execute("INSERT INTO records VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET body=excluded.body,updated=excluded.updated",(name,json.dumps(value,ensure_ascii=False),int(time.time())))
 
+class BodyMeasurement(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    revision: int = Field(gt=0)
+    weight: float | None = Field(default=None,ge=25,le=350)
+    waist: float | None = Field(default=None,ge=20,le=300)
+    chest: float | None = Field(default=None,ge=20,le=300)
+    hips: float | None = Field(default=None,ge=20,le=300)
+    arm: float | None = Field(default=None,ge=10,le=120)
+    thigh: float | None = Field(default=None,ge=15,le=180)
+
+    @model_validator(mode="after")
+    def valid_measurement(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+        day=date.fromisoformat(self.date)
+        if day>datetime.now(ZoneInfo("Europe/Moscow")).date():
+            raise ValueError("Future measurement")
+        if all(getattr(self,k) is None for k in ("weight","waist","chest","hips","arm","thigh")):
+            raise ValueError("At least one measurement required")
+        return self
+
+def body_measurements(c):
+    return record_value(c,"body_measurements34") or []
+
+@app.get("/api/body",dependencies=[Depends(auth)])
+def get_body_measurements():
+    with db() as c:
+        return {"rows":body_measurements(c)}
+
+@app.put("/api/body/{day}",dependencies=[Depends(auth)])
+def put_body_measurement(day: str, item: BodyMeasurement):
+    if day!=item.date:
+        raise HTTPException(422,"Date mismatch")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        rows=body_measurements(c)
+        previous=next((x for x in rows if x["date"]==day),None)
+        new=item.model_dump()
+        if previous and previous["revision"]>=item.revision:
+            if previous==new:
+                return {"row":previous}
+            raise HTTPException(409,"Measurement revision conflict")
+        if not previous and len(rows)>=3000:
+            raise HTTPException(422,"Measurement limit reached")
+        rows=sorted([x for x in rows if x["date"]!=day]+[new],key=lambda x:x["date"])
+        save_value(c,"body_measurements34",rows)
+        return {"row":new}
+
 def public_proposal(p):
     return {k:v for k,v in p.items() if k not in ("base_plan","base_profile","new_plan")}
 
@@ -131,9 +179,10 @@ def chat(payload: Chat):
             profile=record_value(c,"profile")
             memory=record_value(c,"memory")
             workout_history=recent_workout_context(c)
+            measurements=body_measurements(c)
             # Only replies produced with the current architecture are authoritative conversation context.
             history=c.execute("SELECT m.topic,m.question,m.answer FROM messages m JOIN records r ON r.name='coach_context_v20:'||m.id ORDER BY m.created DESC,m.rowid DESC LIMIT 8").fetchall()
-        data={"profile":profile,"memory":memory,"active_plan":estimated_plan(plan),"recent_workouts":workout_history,"history":[list(x) for x in reversed(history)],"topic":payload.topic,"question":payload.text}
+        data={"profile":profile,"memory":memory,"active_plan":estimated_plan(plan),"recent_workouts":workout_history,"body_measurements":{"first":measurements[0] if measurements else None,"recent":measurements[-30:],"note":"Actual voluntary measurements only; missing fields are unknown. Do not infer body composition or diagnose health from changes."},"history":[list(x) for x in reversed(history)],"topic":payload.topic,"question":payload.text}
         from datetime import datetime, timedelta
         from zoneinfo import ZoneInfo
         today=datetime.now(ZoneInfo("Europe/Moscow")).date()
