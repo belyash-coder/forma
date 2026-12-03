@@ -13,7 +13,7 @@ EQUIPMENT = {
     "leg_curl_machine": r"leg curl|сгибан\w* ног",
     "bench": r"\bbench\b|скамь",
     "kettlebell": r"kettlebell|гир[яеиюь]",
-    "resistance_band": r"resistance band|резин|эспандер|эластичн",
+    "resistance_band": r"resistance band|резин|эспандер|эластичн|лента|лент[ыуе]",
     "pull_up_bar": r"pull up bar|турник",
     "dip_machine": r"dip machine|брусь",
     "smith_machine": r"smith|смит",
@@ -95,6 +95,29 @@ def incompatibility(profile, exercise):
         return "Упражнение совпадает с ограничением профиля."
     if not equipment_required(exercise) <= equipment_for(profile):
         return "Нужного оборудования нет в подтверждённом списке."
+    return None
+
+
+def existing_plan_issue(profile, exercise):
+    """Treat incomplete inventory as a question for an already-approved plan."""
+    if excluded_by_profile(profile, exercise):
+        return "restriction", True, "Совпадает с ограничением профиля."
+    needed = equipment_required(exercise)
+    gym = profile.get("gym")
+    notes = gym.get("notes") if isinstance(gym, dict) else ""
+    inventory = [profile.get("equipment"), notes]
+    negative = set()
+    for value in inventory:
+        clauses = re.split(r"[,;\n.!?•]|\bно\b", str(value or "").casefold())
+        for clause in clauses:
+            denial = re.search(r"\b(?:нет|недоступ\w*|отсутств\w*|кроме|without|except|unavailable|no)\b", clause)
+            if denial:
+                negative.update(equipment_codes(clause[denial.end():]))
+    if (needed - {"bodyweight"}) & negative:
+        return "missing_equipment", True, "В профиле указано, что этого оборудования нет."
+    known = equipment_for(profile) | equipment_codes(profile.get("equipment"), positive_only=True)
+    if not needed <= known:
+        return "unconfirmed_equipment", False, "Оборудование не подтверждено в профиле."
     return None
 
 

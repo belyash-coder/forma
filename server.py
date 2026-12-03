@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, model_validator, ValidationError
 from typing import Literal
-from plan_rules import catalog_for, incompatibility, excluded_by_profile
+from plan_rules import catalog_for, incompatibility, excluded_by_profile, existing_plan_issue
 
 ROOT = Path(__file__).parent
 DATA = Path(os.getenv("DATA_DIR", "/data"))
@@ -117,7 +117,7 @@ def dependencies():
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.1", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.2", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -761,12 +761,16 @@ def profile_version(profile):
 def active_plan_issues(plan, profile):
     if not plan or not isinstance(profile, dict):
         return []
-    return [
-        {"day": day["day"], "exercise": exercise["name"], "id": exercise["id"], "reason": reason}
-        for day in plan["days"]
-        for exercise in day["exercises"]
-        if (reason := incompatibility(profile,exercise))
-    ]
+    issues = []
+    for day in plan["days"]:
+        for exercise in day["exercises"]:
+            issue = existing_plan_issue(profile,exercise)
+            if issue:
+                kind,blocking,reason = issue
+                issues.append({"day":day["day"],"exercise":exercise["name"],"id":exercise["id"],
+                               "kind":kind,"blocking":blocking,"reason":reason})
+    return issues
+
 
 class ProfilePatch(BaseModel):
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")

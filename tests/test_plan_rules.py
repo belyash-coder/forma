@@ -1,6 +1,6 @@
 import unittest
 
-from plan_rules import catalog_for, incompatibility
+from plan_rules import catalog_for, existing_plan_issue, incompatibility
 
 
 class PlanRulesTests(unittest.TestCase):
@@ -30,6 +30,20 @@ class PlanRulesTests(unittest.TestCase):
         self.assertTrue(incompatibility(
             {"equipment": "блок", "exercise_exclusions": "тяга блока сидя"}, exercise
         ))
+
+    def test_existing_plan_can_contain_unconfirmed_equipment(self):
+        exercise = {"name": "Жим груди", "equipment_code": "machine"}
+        issue = existing_plan_issue({}, exercise)
+        self.assertEqual(issue[:2], ("unconfirmed_equipment", False))
+
+    def test_existing_plan_still_flags_explicit_absence(self):
+        exercise = {"name": "Разведение рук", "equipment_code": "resistance_band"}
+        issue = existing_plan_issue({"gym": {"notes": "Нет резиновой ленты"}}, exercise)
+        self.assertEqual(issue[:2], ("missing_equipment", True))
+
+    def test_small_gym_addition_does_not_remove_known_cable_equipment(self):
+        profile = {"equipment": "Блочный тренажёр", "gym": {"equipment": ["Гантели"]}}
+        self.assertIsNone(existing_plan_issue(profile, self.catalog["cable-row"]))
 
 
 if __name__ == "__main__":
