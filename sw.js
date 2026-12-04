@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'forma-shell-v109';
+const SHELL_CACHE = 'forma-shell-v110';
 const PRIVATE_CACHE = 'forma-private-exercises-v1';
 
 self.addEventListener('install', event => {
