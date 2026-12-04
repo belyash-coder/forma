@@ -133,7 +133,7 @@ def dependencies():
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.8", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.9", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -1017,11 +1017,18 @@ class StartingLoad(BaseModel):
     exercise_index: int = Field(ge=0,le=6)
     work_kg: float | None = Field(ge=0,le=250)
     warm_kg: list[float] = Field(max_length=3)
+    reason: str = Field(default="",max_length=180)
+
+class StartingLoadFeedback(BaseModel):
+    exercise_index: int = Field(ge=0,le=6)
+    previous_work_kg: float = Field(gt=0,le=250)
+    warm_count: int = Field(ge=0,le=3)
 
 class WorkoutPreparation(PrepResponse):
     starting_loads: list[StartingLoad] = Field(max_length=7)
+    load_estimate_version: Literal[2] = 2
 
-STARTING_LOAD_PROMPT = """Для starting_loads предложи стартовый рабочий вес в кг по каждому силовому упражнению на повторения. Используй опыт, регулярность недавних тренировок, ограничения из профиля, оборудование, диапазон повторений и недавние фактические веса. Явно сообщённый привычный вес и сопоставимая история приоритетнее оценки. Если точного веса пользователь ещё не записывал, дай умеренную числовую оценку для его уровня, не подставляй универсальный минимум. При одинаковом типе тренажёра нагрузка различается в разных залах, поэтому не утверждай, что выбранное деление точно доступно. Для гантелей вес одной гантели, для штанги полный вес, для блочных тренажёров показание стека. Для собственного веса укажи 0, для ленты без шкалы в кг пропусти, для подходов на время пропусти. Для противопоказания или недавней боли оставь work_kg null и warm_kg пустым. Не обещай безопасность и не подбирай вес с целью проверить предел сил. warm_kg — веса разминочных подходов по порядку, количество совпадает с count упражнения в warm_sets, каждый не выше work_kg. Для остальных упражнений warm_kg пустой."""
+STARTING_LOAD_PROMPT = """Для starting_loads предложи стартовый рабочий вес в кг по каждому силовому упражнению на повторения. Используй опыт, регулярность недавних тренировок, ограничения из профиля, оборудование, диапазон повторений и недавние фактические веса. Явно сообщённый привычный вес и сопоставимая история приоритетнее оценки. Если точного веса пользователь ещё не записывал, оцени нагрузку для указанных рабочих повторов по конкретному движению и опыту взрослого пользователя. Различай отсутствие записи в приложении и отсутствие опыта. Возвращение к тренировкам после перерыва не обнуляет прежний опыт. Рабочий вес должен оставлять запас, но не быть по умолчанию весом для знакомства с движением или просто первым делением стека. Возраст и масса тела дают контекст, но сами по себе не определяют силу. Отдельно оцени основные тяги и жимы и односуставные упражнения. Кратко укажи в reason, на каких данных основана стартовая оценка, и прямо отметь, если точных прошлых весов нет. Не выдумывай измерения силы или доступное деление. При одинаковом типе тренажёра нагрузка различается в разных залах, поэтому не утверждай, что выбранное деление точно доступно. Для гантелей вес одной гантели, для штанги полный вес, для блочных тренажёров показание стека. Для собственного веса укажи 0, для ленты без шкалы в кг пропусти, для подходов на время пропусти. Для противопоказания или недавней боли оставь work_kg null и warm_kg пустым. Не обещай безопасность и не подбирай вес с целью проверить предел сил. warm_kg — веса разминочных подходов по порядку, количество совпадает с count упражнения в warm_sets, каждый не выше work_kg. Для остальных упражнений warm_kg пустой."""
 
 def validated_starting_loads(preparation,day,profile):
     warm_counts={x.exercise_index:x.count for x in preparation.warm_sets}
@@ -1385,6 +1392,7 @@ class PrepRequest(BaseModel):
     performed: list[dict] = Field(default_factory=list,max_length=10)
     discomfort: bool = False
     include_starting_loads: bool = False
+    starting_load_feedback: StartingLoadFeedback | None = None
 
 @app.post("/api/session/preparation",dependencies=[Depends(auth)])
 def session_preparation(req: PrepRequest):
@@ -1402,7 +1410,15 @@ def session_preparation(req: PrepRequest):
     data={"phase":req.phase,"profile":profile,"day":day,"performed":req.performed if req.phase=="cooldown" else []}
     if with_loads:
         data["recent_workouts"]=recent
-        result=structured(prompt+" "+STARTING_LOAD_PROMPT,data,WorkoutPreparation,4600,retry_validation=True)
+        feedback=req.starting_load_feedback
+        weight_prompt=STARTING_LOAD_PROMPT
+        if feedback:
+            i=feedback.exercise_index
+            if i>=len(day["exercises"]) or day["exercises"][i].get("mode")=="time":
+                raise HTTPException(422,"В плане нет подходящего упражнения.")
+            data["starting_load_feedback"]=feedback.model_dump()
+            weight_prompt+=" Пользователь считает прошлую оценку рабочего веса для указанного упражнения заниженной, но это не выполненный подход. Пересмотри вес по его опыту, сохрани указанное warm_count для этого упражнения и объясни решение в reason. Более высокий вес предлагай только если он уместен с учётом ограничений и истории. При недостаточных данных не выдавай отзыв за факт выполнения."
+        result=structured(prompt+" "+weight_prompt,data,WorkoutPreparation,4600,retry_validation=True)
     else:
         result=structured(prompt,data,PrepResponse,4000,retry_validation=True)
     if sum(x.seconds or 0 for x in result.items)>900:
