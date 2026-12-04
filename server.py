@@ -133,7 +133,7 @@ def dependencies():
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.5", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.6", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -472,6 +472,7 @@ class HistorySet(BaseModel):
     seconds: int | str | None = None
     done: bool = False
     effort: Literal["easy","normal","hard","pain"] | None = None
+    trial: bool | None = None
     targetKg: float | None = Field(default=None,ge=0,le=10000)
     targetReps: int | None = Field(default=None,ge=1,le=10000)
     targetRepsMax: int | None = Field(default=None,ge=1,le=10000)
@@ -493,6 +494,7 @@ class HistoryExercise(BaseModel):
     cardioSeconds: int | None = Field(default=None,ge=0,le=86400)
     done: bool = False
     stopped: bool = False
+    stopReason: Literal["fatigue"] | None = None
     pain: str = Field(default="",max_length=4000)
     sets: list[HistorySet] = Field(max_length=100)
 
