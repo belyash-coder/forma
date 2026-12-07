@@ -1,9 +1,9 @@
-const SHELL_CACHE = 'forma-shell-v111';
+const SHELL_CACHE = 'forma-shell-v112';
 const PRIVATE_CACHE = 'forma-private-exercises-v1';
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(SHELL_CACHE)
-    .then(cache => cache.addAll(['./', './manifest.webmanifest?v=3', './icon.svg', './icon-192.png', './icon-512.png']))
+    .then(cache => cache.addAll(['./', './manifest.webmanifest?v=4', './icon.svg', './icon-192.png', './icon-512.png']))
     .then(() => self.skipWaiting()));
 });
 

@@ -5,10 +5,11 @@
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
+  "display_override": ["fullscreen", "standalone"],
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#181D20",
-  "theme_color": "#181D20",
+  "background_color": "#11141c",
+  "theme_color": "#11141c",
   "icons": [
     {
       "src": "icon-192.png",
