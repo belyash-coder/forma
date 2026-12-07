@@ -29,6 +29,7 @@ DATA = Path(os.getenv("DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 PASSWORD = os.getenv("FORMA_PASSWORD", "")
 KEY = os.getenv("OPENROUTER_API_KEY", "")
+MANAGEMENT_KEY = os.getenv("OPENROUTER_MANAGEMENT_KEY", "").strip()
 MODEL = os.getenv("OPENROUTER_MODEL", "")
 if len(PASSWORD) < 16:
     raise RuntimeError("Set FORMA_PASSWORD to a strong password of at least 16 characters")
@@ -138,7 +139,7 @@ def dependencies():
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.16", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.17", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -988,6 +989,27 @@ def save_ai_usage(payload, schema_name):
                        model[:200] if isinstance(model,str) and model else MODEL,*tokens,cost))
     except sqlite3.Error:
         logging.getLogger("uvicorn.error").warning("Could not save OpenRouter usage")
+
+
+@app.get("/api/ai/balance",dependencies=[Depends(auth)])
+def ai_balance():
+    headers={"Cache-Control":"no-store"}
+    if not MANAGEMENT_KEY:
+        return JSONResponse({"status":"not_configured"},headers=headers)
+    try:
+        response=httpx.get("https://openrouter.ai/api/v1/credits",
+                           headers={"Authorization":"Bearer "+MANAGEMENT_KEY},timeout=5)
+        response.raise_for_status()
+        data=response.json()["data"]
+        credits,used=data["total_credits"],data["total_usage"]
+        if any(type(x) not in (int,float) or not 0<=x<=1e9 or not math.isfinite(x) for x in (credits,used)):
+            raise ValueError("Invalid credit totals")
+        return JSONResponse({"status":"ok","remaining":round(credits-used,8)},headers=headers)
+    except httpx.HTTPStatusError as exc:
+        status="key_denied" if exc.response.status_code in (401,403) else "unavailable"
+    except (httpx.RequestError,ValueError,TypeError,KeyError):
+        status="unavailable"
+    return JSONResponse({"status":status},headers=headers)
 
 
 @app.get("/api/ai/usage",dependencies=[Depends(auth)])

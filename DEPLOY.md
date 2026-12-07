@@ -1,5 +1,7 @@
 # Развёртывание FORMA в Coolify
 
+Для баланса в «Профиль → ИИ и OpenRouter» добавь в переменные приложения Coolify `OPENROUTER_MANAGEMENT_KEY` и пересобери приложение. Используй ключ управления аккаунтом OpenRouter с разрешением Billing → Read Only. `OPENROUTER_API_KEY` остаётся ключом для запросов тренера.
+
 Используй репозиторий `belyash-coder/forma`, ветку `main`, Dockerfile в корне и порт 8000. Оставь HTTPS и проверку доступности по `/health`. Сохрани текущий том `/data` с правом записи для uid 10001 и серверные переменные `FORMA_PASSWORD`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`.
 
 ## Переход на 1.0
