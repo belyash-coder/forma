@@ -525,6 +525,91 @@ body:has(#app[data-theme=light]) {background:#dce7f1}
 .ai-usage-actions #profileFeedback:empty{display:none}
 .ai-usage-actions .link{align-self:flex-start;min-height:44px}
 .ai-balance .row{align-items:flex-start;gap:12px}.ai-balance .grow{min-width:0}.ai-balance strong{white-space:nowrap;font-size:20px;font-variant-numeric:tabular-nums}.ai-balance .link{min-height:44px;align-self:flex-start}
+
+/* OpenRouter balance and usage presentation. */
+#app main[aria-label=aiSettings] {gap:13px;}
+#app main[aria-label=aiSettings] h1 {font-size:clamp(29px,8vw,39px);}
+.router-balance {
+  position:relative;isolation:isolate;overflow:hidden;padding:15px 16px 16px;border:1px solid #8da6d268;
+  border-radius:21px;color:#f4f8ff;
+  background:radial-gradient(ellipse at 87% 14%,#428bb17f,transparent 58%),linear-gradient(147deg,#334974,#1e344f 57%,#142b3c);
+  box-shadow:0 12px 25px #0e1e3b82,inset 0 1px 0 #dcefff40;
+}
+.router-balance::after {
+  content:"";position:absolute;z-index:-1;right:-40px;bottom:-67px;width:195px;height:195px;border-radius:50%;
+  border:1px solid #b1dbf43b;box-shadow:0 0 0 13px #dcecff15,0 0 0 30px #c6e8ff11;
+  pointer-events:none;
+}
+.router-balance-head,.router-section-head {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+#app :is(.router-balance-head,.router-section-head) h2 {font-size:16px;line-height:1.2;font-weight:680;}
+.router-balance-head h2 {color:#daeafa;}
+.router-balance-value {
+  display:block;font-size:clamp(43px,13vw,60px);font-weight:730;line-height:1.04;
+  letter-spacing:-.032em;font-variant-numeric:tabular-nums;margin:4px 0 8px;
+  text-shadow:0 3px 15px #8acbff36;
+}
+.router-balance-note {font-size:13px;color:#d9e8f4;}
+.router-refresh {
+  width:40px;height:40px;display:grid;place-items:center;flex:none;border-radius:50%;
+  border:1px solid #c3dbf272;background:#d3e6fb1d;color:#eef8ff;font-size:23px;
+  box-shadow:inset 0 1px 0 #e2efff33;
+}
+.router-refresh:disabled {opacity:.72;}
+.router-card {
+  background:linear-gradient(143deg,#3b475479,#232933d6 51%,#1a202add);
+  border:1px solid #bccbdd35;border-radius:18px;padding:13px;box-shadow:var(--layer-shadow);
+}
+.router-section-head>small {text-align:right;font-size:11px;}
+#app .period-control.router-period {margin-top:10px;}
+.router-spend {display:grid;gap:1px;margin-block:12px 6px;}
+.router-spend span,.router-stats small {color:var(--muted);font-size:12px;}
+.router-spend>strong {font-size:36px;font-weight:730;line-height:1.1;font-variant-numeric:tabular-nums;}
+.router-spend-bar {display:flex;gap:3px;height:8px;margin:6px 0 12px;}
+.router-spend-bar span {min-width:3px;border-radius:10px;background:#a4caf9;box-shadow:inset 0 1px 0 #ffffff60;}
+.router-spend-bar span:nth-child(2) {background:#9cd8c2;}
+.router-spend-bar span:nth-child(3) {background:#e8c187;}
+.router-spend-bar span:nth-child(n+4) {background:#849bbb;}
+.router-stats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+.router-stats>div {display:grid;gap:2px;background:#10162468;border:1px solid var(--line);border-radius:11px;padding:8px;}
+.router-stats strong {font-variant-numeric:tabular-nums;font-size:20px;line-height:1.15;}
+.router-feedback {font-size:12px;color:var(--muted);margin:10px 0 4px;}
+.router-details {border-top:1px solid var(--line);margin-top:10px;}
+.router-details summary {display:flex;align-items:center;gap:8px;min-height:44px;list-style:none;cursor:pointer;font-weight:650;}
+.router-details summary::-webkit-details-marker {display:none;}
+.router-details summary::after {content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg;margin:0 5px 4px 0;}
+.router-details[open] summary::after {rotate:225deg;}
+.router-details summary small {margin-left:auto;background:var(--soft);border-radius:15px;padding:2px 6px;}
+.router-detail-body>p {display:flex;justify-content:space-between;gap:5px;font-size:12px;color:var(--muted);margin-bottom:7px;}
+.router-detail-body>p strong {color:var(--ink);}
+.router-cost-row {display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line);}
+.router-cost-row>div {display:grid;gap:2px;}
+.router-cost-row small {overflow-wrap:anywhere;}
+.router-cost-row b {font-weight:650;font-variant-numeric:tabular-nums;}
+.router-connected {display:inline-flex;align-items:center;gap:5px;color:#c5eedc;background:#36584f9c;padding:4px 7px;border-radius:15px;font-size:11px;}
+.router-connected i {width:5px;height:5px;border-radius:50%;background:#a8e3c2;box-shadow:0 0 6px #b1efc9a0;}
+.router-connection .secondary-btn {margin-top:9px;}
+.router-connection #profileFeedback:empty {display:none;}
+.router-connection #profileFeedback {margin-top:6px;color:var(--muted);}
+.router-logout {margin-top:5px;}
+#app[data-theme=light] .router-card {background:linear-gradient(145deg,#fffffff0,#f4f9ffdf);border-color:#c3d6e8;}
+#app[data-theme=light] .router-balance {background:radial-gradient(ellipse at 87% 14%,#66a9d2a8,transparent 62%),linear-gradient(147deg,#376a9d,#234b78 60%,#203e61);box-shadow:0 13px 27px #2c5a824c,inset 0 1px 0 #e7f8ff8a;}
+#app[data-theme=light] .router-stats>div {background:#eaf2fa;}
+#app[data-theme=light] .router-spend-bar span {background:#2f72af;}
+#app[data-theme=light] .router-spend-bar span:nth-child(2) {background:#459c88;}
+#app[data-theme=light] .router-spend-bar span:nth-child(3) {background:#bd8136;}
+#app[data-theme=light] .router-spend-bar span:nth-child(n+4) {background:#718caa;}
+#app[data-theme=light] .router-connected {background:#deefe6;color:#285d48;}
+#app[data-theme=light] .router-connected i {background:#3a8569;box-shadow:none;}
+@media (prefers-reduced-motion:no-preference) {
+  .router-details summary::after {transition:rotate 200ms ease;}
+  @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+    .router-details {interpolate-size:allow-keywords;}
+    .router-details::details-content {block-size:0;opacity:0;overflow:clip;transition:block-size 260ms ease,content-visibility 260ms allow-discrete,opacity 160ms ease;}
+    .router-details[open]::details-content {block-size:auto;opacity:1;}
+  }
+}
+
+.router-connection .router-status {display:block;margin-top:6px;}
 </style></head><body><div id="app" data-theme="dark"></div>
 <script>
 (function(){
@@ -1908,46 +1993,63 @@ async function loadAiBalance(){
 }
 function aiBalanceCard(){
  const status=aiBalanceResult?.status;
- const accountBalance=status==='ok'?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD'}).format(aiBalanceResult.remaining):null;
- const details=aiBalanceLoading?'Обновляем…':status==='not_configured'?'Добавь ключ управления в Coolify.':status==='key_denied'?'Проверь ключ управления и доступ к балансу.':status==='unavailable'?'Сейчас не удалось получить баланс.':'Весь аккаунт OpenRouter';
- return `<section class="note ai-balance"><div class="row between"><div class="grow stack"><h2>Остаток OpenRouter</h2><small role="status">${details}</small></div>${accountBalance!==null?`<strong>${esc(accountBalance)}</strong>`:''}</div>${status!=='not_configured'?`<button class="link" data-act="refreshAiBalance" ${aiBalanceLoading?'disabled':''}>Обновить баланс</button>`:''}</section>`;
+ const accountBalance=status==='ok'?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD'}).format(aiBalanceResult.remaining):'—';
+ const details=aiBalanceLoading?'Обновляем баланс…':
+  status==='not_configured'?'Ключ управления не задан в Coolify.':
+  status==='key_denied'?'Проверь доступ ключа управления.':
+  status==='unavailable'?'Не удалось получить баланс.':'Весь аккаунт OpenRouter';
+ return `<section class="router-balance" aria-labelledby="router-balance-title">
+  <div class="router-balance-head"><h2 id="router-balance-title">Остаток OpenRouter</h2>
+   ${status==='not_configured'?'':`<button class="router-refresh" type="button" data-act="refreshAiBalance" aria-label="Обновить баланс" ${aiBalanceLoading?'disabled':''}><span aria-hidden="true">↻</span></button>`}</div>
+  <strong class="router-balance-value">${esc(accountBalance)}</strong>
+  <p class="router-balance-note" role="status">${esc(details)}</p>
+ </section>`;
 }
 function aiUsage(){
- const controls=`<div class="period-control" role="group" aria-label="Период расходов">${aiUsagePeriods.map(([value,label])=>`<button data-act="aiUsagePeriod" data-value="${value}" aria-pressed="${usagePeriod===value}">${label}</button>`).join('')}</div>`;
+ const controls=`<div class="period-control router-period" role="group" aria-label="Период расходов">${aiUsagePeriods.map(([value,label])=>`<button type="button" data-act="aiUsagePeriod" data-value="${value}" aria-pressed="${usagePeriod===value}">${label}</button>`).join('')}</div>`;
  const rows=usageResult?.rows||[];
  const total=rows.reduce((sum,row)=>({
   requests:sum.requests+row.requests,priced:sum.priced+row.priced,cost:sum.cost+(row.cost??0),
-  input:sum.input+(row.input_tokens??0),output:sum.output+(row.output_tokens??0),
+  input:sum.input+(row.input_tokens??0),output:sum.output+(row.output_tokens??0)
  }),{requests:0,priced:0,cost:0,input:0,output:0});
  const missing=total.requests-total.priced;
  const hasTokens=rows.some(row=>row.input_tokens!=null||row.output_tokens!=null);
  const fullCost=total.priced?total.cost:null;
  const displayDate=usageResult?dateLabel(calendarDate(usageResult.start))+(usageResult.start!==usageResult.end?' — '+dateLabel(calendarDate(usageResult.end)):''):'';
+ const taskLabel=row=>aiUsageTasks[row.task]||'Другие запросы';
+ const priced=rows.filter(row=>row.cost>0).sort((a,b)=>b.cost-a.cost);
+ const bar=fullCost>0?`<figure class="router-spend-bar" aria-label="${esc(priced.map(row=>taskLabel(row)+': '+usageCost(row.cost)).join('; '))}">${priced.map(row=>`<span style="flex-grow:${row.cost/fullCost}" title="${esc(taskLabel(row))}"></span>`).join('')}</figure>`:'';
  const summary=rows.length?`
-  <div class="ai-usage-total"><small>${missing?'Учтённый расход':'Потрачено'}</small><strong>${esc(usageCost(fullCost))}</strong></div>
-  <div class="ai-usage-metrics">
-   <div class="stack"><strong>${nf(total.requests)}</strong><small>Запросы</small></div>
-   <div class="stack"><strong>${hasTokens?nf(total.input+total.output):'—'}</strong><small>Токены</small></div>
+  <div class="router-spend"><span>${missing?'Учтённый расход':'Потрачено'}</span><strong>${esc(usageCost(fullCost))}</strong></div>${bar}
+  <div class="router-stats">
+   <div><small>Запросы</small><strong>${nf(total.requests)}</strong></div>
+   <div><small>Токены</small><strong>${hasTokens?nf(total.input+total.output):'—'}</strong></div>
   </div>
-  ${missing?`<small>Стоимость неизвестна для ${nf(missing)} зап.</small>`:''}
-  <details class="ai-usage-details" data-fold="ai-usage-details">
-   <summary>Детализация ${icon('right',true)}</summary>
-   <div class="ai-usage-detail-body">
-    <small>Точная сумма: ${esc(usageCost(fullCost,true))}</small>
-    ${hasTokens?`<small>Входные токены: ${nf(total.input)} · Выходные: ${nf(total.output)}</small>`:''}
-    ${rows.map(row=>`<div class="row between ai-usage-row"><div class="grow stack"><strong>${aiUsageTasks[row.task]||'Другие запросы'}</strong><small>${esc(row.model)} · ${nf(row.requests)} зап.</small></div><strong>${esc(usageCost(row.cost,true))}</strong></div>`).join('')}
+  ${missing?`<p class="router-feedback">У ${nf(missing)} зап. стоимость неизвестна.</p>`:''}
+  <details class="router-details" data-fold="ai-usage-details">
+   <summary><span>Детализация</span><small>${rows.length}</small></summary>
+   <div class="router-detail-body">
+    <p>Точная сумма <strong>${esc(usageCost(fullCost,true))}</strong></p>
+    ${hasTokens?`<p>Входные · выходные <strong>${nf(total.input)} · ${nf(total.output)}</strong></p>`:''}
+    ${rows.map(row=>`<div class="router-cost-row"><div><strong>${esc(taskLabel(row))}</strong><small>${esc(row.model)} · ${nf(row.requests)} зап.</small></div><b>${esc(usageCost(row.cost,true))}</b></div>`).join('')}
    </div>
-  </details>`:'<small>За этот период запросов в журнале нет.</small>';
- return `<section class="note ai-usage"><h2>Расходы на ИИ</h2>${controls}${displayDate?`<small>${displayDate} · МСК</small>`:''}${usagePending?'<small role="status">Загружаем статистику…</small>':usageError?`<small role="status">${esc(usageError)}</small><button class="secondary-btn" data-act="aiUsagePeriod" data-value="${usagePeriod}">Повторить</button>`:summary}</section>`;
+  </details>`:'<p class="router-feedback">За этот период запросов в журнале нет.</p>';
+ return `<section class="router-card router-usage" aria-labelledby="router-usage-title">
+  <div class="router-section-head"><h2 id="router-usage-title">Расходы на ИИ</h2>${displayDate?`<small>${esc(displayDate)} · МСК</small>`:''}</div>
+  ${controls}${usagePending?'<p class="router-feedback" role="status">Загружаем статистику…</p>':usageError?`<p class="router-feedback" role="status">${esc(usageError)}</p><button class="secondary-btn" data-act="aiUsagePeriod" data-value="${usagePeriod}">Повторить</button>`:summary}
+ </section>`;
 }
 function aiSettings(){
+ const connected=loggedIn&&serverReady&&!offlineMode;
  return `${top('Профиль','settingsBack')}<h1>ИИ и OpenRouter</h1>${serverMode?`${aiBalanceCard()}${aiUsage()}
- <section class="note ai-usage-actions">
-  <h2>Подключение</h2><small>${esc(serverStatus())}</small>
+ <section class="router-card router-connection">
+  <div class="router-section-head"><h2>Подключение</h2>${connected?'<span class="router-connected"><i></i> Подключено</span>':''}</div>
+  <small class="router-status">${esc(serverStatus())}</small>
   <button class="secondary-btn" data-act="syncProfile">Синхронизировать память тренера</button>
-  <p id="profileFeedback" role="status"></p><button class="link" data-act="serverLogout">Выйти</button>
+  <p id="profileFeedback" role="status"></p><button class="link router-logout" data-act="serverLogout">Выйти</button>
  </section>`:`<section class="note">${esc(serverStatus())}</section>`}`;
 }
+
 const notifyItems=[['sound','Звук таймеров'],['vibration','Вибрация таймеров'],['keepScreen','Не выключать экран во время тренировки']];
 function notificationSettings(){const n=timerPrefs();return `${top('Профиль','settingsBack')}<h1>Таймеры и сигналы</h1><section class="settings-checks">${notifyItems.map(([k,l])=>`<label><span>${l}</span><input type="checkbox" name="notify" value="${k}" ${n[k]?'checked':''}></label>`).join('')}</section><button class="secondary-btn" data-act="testTimerSignal">Проверить сигнал</button><small>Проверка воспроизводит звук и вибрацию согласно выбранным настройкам. Настройки вступят в силу после сохранения.</small><section class="note"><strong>Работа в фоне</strong><p>Таймер сохраняет время окончания даже при блокировке экрана. Браузер может приостановить приложение, поэтому звук и вибрация в фоне не гарантируются. Удержание экрана зависит от поддержки браузера и режима экономии энергии.</p></section><small>Фоновые напоминания о тренировках пока не реализованы.</small>`;}
 function appearanceSettings(){
