@@ -1,4 +1,4 @@
-import os, secrets, sqlite3, json, time, threading, logging, hashlib, re
+import os, secrets, sqlite3, json, time, threading, logging, hashlib, math, re
 from contextlib import closing
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -43,6 +43,11 @@ def db():
     conn.execute("CREATE TABLE IF NOT EXISTS records (name TEXT PRIMARY KEY, body TEXT, updated INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS session_history (id TEXT PRIMARY KEY, ended INTEGER NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS session_analysis (session_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS ai_usage (
+        generation_id TEXT UNIQUE, created INTEGER NOT NULL, task TEXT NOT NULL, model TEXT NOT NULL,
+        input_tokens INTEGER, output_tokens INTEGER, cost REAL
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS ai_usage_created ON ai_usage(created)")
     conn.commit()
     return conn
 
@@ -133,7 +138,7 @@ def dependencies():
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.14", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.15", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -946,6 +951,60 @@ COACH_TONE = (
 )
 
 
+AI_USAGE_TASKS = {
+    "CoachReply": "chat",
+    "PlanOutput": "plan",
+    "AnalysisReport": "analysis",
+    "CycleReport": "analysis",
+    "IntakeResult": "intake",
+    "DailyCoachNote": "daily",
+    "LoadChoices": "preparation",
+    "ShortWorkout": "preparation",
+    "ReadinessAdvice": "preparation",
+    "WorkoutPreparation": "preparation",
+    "PrepResponse": "preparation",
+    "OfflinePrep": "preparation",
+    "ExerciseTranslation": "translation",
+}
+
+
+def save_ai_usage(payload, schema_name):
+    payload=payload if isinstance(payload,dict) else {}
+    usage=payload.get("usage")
+    usage=usage if isinstance(usage,dict) else {}
+    cost=usage.get("cost")
+    if type(cost) not in (int,float) or not 0<=cost<=1e9 or not math.isfinite(cost):
+        cost=None
+    tokens=[value if type(value) is int and 0<=value<=10**12 else None
+            for value in (usage.get("prompt_tokens"),usage.get("completion_tokens"))]
+    generation_id=payload.get("id")
+    model=payload.get("model")
+    try:
+        with closing(db()) as c, c:
+            c.execute("""INSERT INTO ai_usage(generation_id,created,task,model,input_tokens,output_tokens,cost)
+                         VALUES (?,?,?,?,?,?,?) ON CONFLICT(generation_id) DO NOTHING""",
+                      (generation_id[:200] if isinstance(generation_id,str) and generation_id else None,
+                       int(time.time()),AI_USAGE_TASKS.get(schema_name,"other"),
+                       model[:200] if isinstance(model,str) and model else MODEL,*tokens,cost))
+    except sqlite3.Error:
+        logging.getLogger("uvicorn.error").warning("Could not save OpenRouter usage")
+
+
+@app.get("/api/ai/usage",dependencies=[Depends(auth)])
+def ai_usage(period: Literal["today","week","month"]="month"):
+    today=moscow_now().replace(hour=0,minute=0,second=0,microsecond=0)
+    start={"today":today,"week":today-timedelta(days=6),"month":today.replace(day=1)}[period]
+    with closing(db()) as c:
+        rows=c.execute("""SELECT task,model,COUNT(*),COUNT(cost),SUM(cost),SUM(input_tokens),SUM(output_tokens)
+                          FROM ai_usage WHERE created>=? AND created<?
+                          GROUP BY task,model ORDER BY SUM(cost) DESC,COUNT(*) DESC,task,model""",
+                       (int(start.timestamp()),int((today+timedelta(days=1)).timestamp()))).fetchall()
+    return {"period":period,"start":start.date().isoformat(),"end":today.date().isoformat(),
+            "rows":[dict(task=task,model=model,requests=requests,priced=priced,cost=cost,
+                         input_tokens=inputs,output_tokens=outputs)
+                    for task,model,requests,priced,cost,inputs,outputs in rows]}
+
+
 def structured(prompt, data, schema, tokens=3000, max_input=45000, retry_validation=False):
     if not KEY or not MODEL:
         raise HTTPException(503,"OpenRouter is not configured")
@@ -972,9 +1031,14 @@ def structured(prompt, data, schema, tokens=3000, max_input=45000, retry_validat
         for attempt in range(2 if retry_validation else 1):
             try:
                 with httpx.Client(timeout=26 if retry_validation else 55) as client:
-                    response=client.post("https://openrouter.ai/api/v1/chat/completions",headers={"Authorization":"Bearer "+KEY},json={"model":MODEL,"messages":messages,"max_tokens":tokens,"response_format":{"type":"json_object"}})
+                    response=client.post("https://openrouter.ai/api/v1/chat/completions",headers={"Authorization":"Bearer "+KEY},json={"model":MODEL,"messages":messages,"max_tokens":tokens,"response_format":{"type":"json_object"},"usage":{"include":True}})
                     response.raise_for_status()
-                    payload=response.json()
+                    try:
+                        payload=response.json()
+                    except ValueError:
+                        save_ai_usage(None,schema.__name__)
+                        raise
+                    save_ai_usage(payload,schema.__name__)
                     choice=payload["choices"][0]
                     content=choice["message"]["content"]
                     if not isinstance(content,str):
