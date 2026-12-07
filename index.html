@@ -269,7 +269,126 @@ main[aria-label="cardioTimer"]{justify-content:space-between;gap:12px;padding-bo
 .app-header .profile[aria-current] {border-color:var(--accent);color:var(--accent)}
 #app:fullscreen {width:100%;max-width:none;height:var(--visible-height,100dvh);border-radius:0}
 body:has(#app[data-theme=dark]) {background:#11141c}
-body:has(#app[data-theme=light]) {background:#F2F4F3}
+
+/* Blue, mint and green accents on a cool porcelain backdrop. */
+body:has(#app[data-theme=light]) {background:#dce7f1}
+#app[data-theme=light] {
+ --bg:#f2f6fb;--surface:#fff;--ink:#182639;--muted:#475972;
+ --accent:#164f92;--onAccent:#fff;--soft:#e2edf9;--line:#cedbeb;--control:#95acc7;
+ --coach:#e9f2fb;--info:#244e82;--recovery:#455f78;--warning:#855512;--error:#a02056;
+ --layer:linear-gradient(148deg,#fffffff0,#f5f9fdcc);
+ --layer-border:#c6d6e7;
+ --layer-shadow:0 9px 23px #18375119,inset 0 1px 0 #ffffffe0;
+ --dock:linear-gradient(150deg,#fefeff,#dce8f4);
+ --dock-selected:linear-gradient(155deg,#397bb7,#245283);
+ background:radial-gradient(ellipse at 90% 2%,#d6e8faad,transparent 48%),
+   radial-gradient(ellipse at 6% 82%,#d1ebdfbd,transparent 51%),
+   linear-gradient(152deg,#f6fbff,#f2f6fb 70%,#ecf3f8);
+ color-scheme:light;
+}
+#app[data-theme=light]::before {
+ content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+ background:repeating-linear-gradient(124deg,transparent 0 23px,#34597710 24px,transparent 25px 31px);
+ mask-image:radial-gradient(ellipse at 95% 17%,#000,transparent 74%);
+}
+#app[data-theme=light] .app-header {
+ background:linear-gradient(150deg,#f9fcff,#e7f1fb);
+ box-shadow:0 5px 16px #2b527523,inset 0 1px 0 #fff;
+}
+#app[data-theme=light] .profile {
+ color:#1c466d;
+ background:linear-gradient(150deg,#e1efff,#c2dcf5);
+ border-color:#a1bedb;
+}
+#app[data-theme=light] .primary:not(:disabled):not(.danger),
+#app[data-theme=light] .period-control [aria-pressed=true] {
+ background:linear-gradient(160deg,#2869b1,#1c477c);
+ color:#fff;
+ box-shadow:inset 0 1px 0 #e9f5ff64,0 5px 14px #1a477c45;
+}
+#app[data-theme=light] .period-control {
+ background:#e7eff7bf;border-color:#bbcfe4;box-shadow:inset 0 2px 6px #294c6c21;
+}
+#app[data-theme=light] .hero {
+ background:radial-gradient(ellipse at 89% 4%,#e0f2aa,transparent 64%),
+   linear-gradient(150deg,#e6f4ceef,#c3e4b7df);
+ border-color:#94b784;
+ color:#263829;
+ box-shadow:0 13px 26px #426a2f28,inset 0 1px 0 #fffff2;
+}
+#app[data-theme=light] .hero :is(.eyebrow,.hero-detail,.muted,small) {color:#35513d}
+#app[data-theme=light] .hero .primary:not(:disabled) {
+ background:linear-gradient(149deg,#3d6844,#305237);
+ box-shadow:inset 0 1px 0 #c4ecc18f,0 4px 10px #416e3a4d;
+}
+#app[data-theme=light] .program-rhythm .rhythm-column i {
+ background:linear-gradient(#91b480,#57804a);
+ box-shadow:0 2px 4px #4c784a41;
+}
+#app[data-theme=light] .program-rhythm .is-active i {background:linear-gradient(#416f48,#2b5434)}
+#app[data-theme=light] .nav {
+ border-color:#92aac46e;
+ box-shadow:0 13px 28px #28496c42,inset 0 1px 0 #ffffffea;
+}
+#app[data-theme=light] .nav button.active {
+ color:white;
+ box-shadow:0 4px 11px #21496f4d,inset 0 1px 0 #d5efff7a;
+}
+@supports ((backdrop-filter:blur(16px)) or (-webkit-backdrop-filter:blur(16px))) {
+ #app[data-theme=light] .nav {background:linear-gradient(150deg,#fefeffd4,#dce8f4df)}
+}
+#app[data-theme=light] .progress-hero.activity-panel {
+ background:radial-gradient(ellipse at 8% 0,#365e90,transparent 65%),
+   linear-gradient(155deg,#28527eef,#163657f0);
+ border-color:#52799f;
+ color:#f1f8ff;
+ box-shadow:0 14px 28px #1b416440,inset 0 1px 0 #aaccee;
+}
+#app[data-theme=light] .activity-panel .progress-big {color:#eef7ff}
+#app[data-theme=light] .activity-panel small {color:#e4f0ff}
+#app[data-theme=light] .rhythm-history .chart-track {
+ background:repeating-linear-gradient(0deg,#b6d7f335 0 1px,transparent 1px 15px);
+}
+#app[data-theme=light] .rhythm-history .chart-track span {
+ background:repeating-linear-gradient(to top,#67a1d6 0,#c8ebff 7px,transparent 7px 10px);
+ filter:drop-shadow(0 1px 4px #0f2c4a59);
+}
+#app[data-theme=light] .rhythm-history .chart-col:last-child .chart-track span {
+ background:repeating-linear-gradient(to top,#b36a23 0,#ffc675 7px,transparent 7px 10px);
+ filter:drop-shadow(0 1px 4px #91582858);
+}
+#app[data-theme=light] .progress-hero.weight-panel {
+ background:radial-gradient(ellipse at 95% 100%,#b4e3d6c9,transparent 68%),
+   linear-gradient(147deg,#f5fffbd9,#d4efe8e0);
+ border-color:#a1c7bd;
+ box-shadow:0 12px 25px #376a581f,inset 0 1px 0 #fff;
+}
+#app[data-theme=light] .weight-panel .progress-big {color:#1c3b39}
+#app[data-theme=light] .weight-panel .weight-guide {stroke:#5a8b7b}
+#app[data-theme=light] .weight-panel .weight-trend {
+ stroke:#186e60;filter:drop-shadow(0 1px 4px #307c685f);
+}
+#app[data-theme=light] .weight-panel circle {fill:#f4fffb;stroke:#1d6c5a;stroke-width:1.6}
+#app[data-theme=light] main[aria-label=readiness] .choice[aria-pressed=true] {
+ background:#e0edf9;border-color:#4075a6;color:#214f7a;
+}
+#app[data-theme=light] main[aria-label=activeExercise]>.focus-set {
+ background:linear-gradient(150deg,#f6fbff,#d9e8f7);
+ border-color:#9eb8d2;
+}
+#app[data-theme=light] main[aria-label=activeExercise] .focus-set .row>small {
+ background:#d2e6f8;color:#265178;
+}
+#app[data-theme=light] main[aria-label=activeExercise] .focus-value {
+ background:#fbfdff;border-color:#a1b7ce;box-shadow:inset 0 3px 8px #3055751a;
+}
+#app[data-theme=light] .set-rhythm .is-empty i {background:#a3b6cb}
+#app[data-theme=light] .set-rhythm .is-active i {background:#3977ad;box-shadow:0 0 8px #467ba76c}
+#app[data-theme=light] .set-rhythm .is-done i {background:#3a8261}
+#app[data-theme=light] .bottom {
+ background:linear-gradient(170deg,#fbfdffec,#e7eff8f3);
+ border-top:1px solid #bfcee0;box-shadow:0 -8px 22px #36547220;
+}
 </style></head><body><div id="app" data-theme="dark"></div>
 <script>
 (function(){
