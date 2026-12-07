@@ -389,6 +389,123 @@ body:has(#app[data-theme=light]) {background:#dce7f1}
  background:linear-gradient(170deg,#fbfdffec,#e7eff8f3);
  border-top:1px solid #bfcee0;box-shadow:0 -8px 22px #36547220;
 }
+
+/* Motion for the dock, overview card and planned exercise rows. */
+.nav-motion-pill {
+  position:absolute;
+  z-index:0;
+  inset:4px auto 4px 0;
+  border-radius:23px;
+  pointer-events:none;
+  background:var(--dock-selected);
+  box-shadow:inset 0 1px 0 #efffdd4c,0 4px 11px #1016249c;
+}
+#app .nav button {position:relative;z-index:1}
+#app .nav button[aria-current] {background:none;box-shadow:none}
+#app[data-theme=light] .nav-motion-pill {
+  background:var(--dock-selected);
+  box-shadow:0 4px 11px #21496f4d,inset 0 1px 0 #d5efff7a;
+}
+.rhythm-history .chart-track span {transform-origin:center bottom}
+@media (prefers-reduced-motion:no-preference) {
+  #app :is(.nav button,.primary,.choice,.app-header button) {
+    transition:scale 150ms cubic-bezier(.22,.75,.24,1);
+  }
+  #app :is(.nav button,.primary,.choice,.app-header button):active:not(:disabled) {
+    scale:.965;
+    transition-duration:80ms;
+  }
+}
+
+#app .workout-summary {
+  padding:15px;
+  min-height:0;
+  gap:4px;
+}
+#app .workout-summary h1 {
+  font-size:clamp(23px,6.6vw,32px);
+  line-height:1.15;
+  margin:4px 0;
+}
+#app .workout-summary :is(.eyebrow,.muted,.metrics small) {color:var(--muted)}
+#app .workout-summary .overview.metrics {
+  margin-top:8px;
+  padding:0;
+  background:none;
+  border:0;
+}
+#app[data-theme=light] .workout-summary :is(.eyebrow,.muted,.metrics small) {color:#3f553b}
+#app [data-workout-card] {position:relative;isolation:isolate}
+#app[data-theme] .workout-motion-active[data-workout-card] {
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  overflow:visible;
+}
+.workout-motion-surface {
+  position:absolute;
+  z-index:-1;
+  inset:-1px;
+  pointer-events:none;
+  transform-origin:top left;
+}
+#app .workout-summary .metrics .num {
+  font-size:clamp(17px,5.7vw,24px);
+  white-space:nowrap;
+}
+
+/* Only the planned workout list uses the expanding exercise rows. */
+#app main[aria-label=workout] .exercise-list .exercise-fold>summary {
+  padding:0 9px;
+  min-height:49px;
+  border-radius:9px;
+}
+#app main[aria-label=workout] .exercise-list .exercise-fold[open]>summary {
+  background:var(--soft);
+}
+#app main[aria-label=workout] .exercise-list .exercise-fold>summary::after {
+  content:"";
+  width:7px;
+  height:7px;
+  flex:0 0 7px;
+  border-right:1.6px solid currentColor;
+  border-bottom:1.6px solid currentColor;
+  margin:0 4px 4px 1px;
+  rotate:45deg;
+}
+#app main[aria-label=workout] .exercise-list .exercise-fold[open]>summary::after {
+  color:var(--accent);
+  rotate:225deg;
+}
+#app main[aria-label=workout] .exercise-list .planned-sets {
+  padding-top:11px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #app main[aria-label=workout] .exercise-list .exercise-fold>summary {
+    transition:background-color 230ms ease;
+  }
+  #app main[aria-label=workout] .exercise-list .exercise-fold>summary::after {
+    transition:rotate 260ms cubic-bezier(.22,.75,.24,1), color 230ms ease;
+  }
+  @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+    #app main[aria-label=workout] .exercise-list .exercise-fold {
+      interpolate-size:allow-keywords;
+    }
+    #app main[aria-label=workout] .exercise-list .exercise-fold::details-content {
+      block-size:0;
+      opacity:0;
+      overflow:clip;
+      transition:
+        block-size 280ms cubic-bezier(.22,.75,.24,1),
+        content-visibility 280ms allow-discrete,
+        opacity 160ms ease;
+    }
+    #app main[aria-label=workout] .exercise-list .exercise-fold[open]::details-content {
+      block-size:auto;
+      opacity:1;
+    }
+  }
+}
 </style></head><body><div id="app" data-theme="dark"></div>
 <script>
 (function(){
@@ -407,7 +524,7 @@ const color=k=>({strength:'var(--accent)',recovery:'var(--recovery)',cardio:'var
 
 const themeButton=()=>`<button class="small-action theme-toggle" data-act="theme" aria-label="Переключить тему">${state.theme==='dark'?'Светлая':'Тёмная'}</button>`;
 const top=(label='Назад',act='back')=>`<div class="topbar"><button class="back" data-act="${act}">${icon('left',true)}${label}</button></div>`;
-const nav=()=>`<nav class="nav" aria-label="Основные разделы">${[['today','house','Сегодня'],['plan','calendar','План'],['progress','chart','Прогресс'],['coach','chat','Тренер']].map(([p,i,l])=>`<button class="${state.page===p?'active':''}" data-act="go" data-value="${p}" ${state.page===p?'aria-current="page"':''}>${icon(i)}<span>${l}</span></button>`).join('')}</nav>`;
+const nav=()=>`<nav class="nav" aria-label="Основные разделы"><i class="nav-motion-pill" aria-hidden="true"></i>${[['today','house','Сегодня'],['plan','calendar','План'],['progress','chart','Прогресс'],['coach','chat','Тренер']].map(([p,i,l])=>`<button class="${state.page===p?'active':''}" data-act="go" data-value="${p}" ${state.page===p?'aria-current="page"':''}>${icon(i)}<span>${l}</span></button>`).join('')}</nav>`;
 const primary=(text,action,disabled=false)=>`<button class="primary" data-act="${action}" ${disabled?'disabled':''}>${text}</button>`;
 const metric=(n,l,c='')=>`<div class="stack"><span class="num" ${c?`style="color:${c}"`:''}>${n}</span><small>${l}</small></div>`;
 function preview(d,secondary=false){return `<div class="day-preview${secondary?' secondary':''}"><div class="date stack"><span class="num" style="color:${secondary?'var(--muted)':color(d.kind)}">${d.d}</span><span class="eyebrow" style="letter-spacing:0">${d.full.toUpperCase()}</span></div><div class="grow stack"><h2 style="color:${color(d.kind)}">${esc(d.title)}</h2><small>${esc(d.sub)}</small></div></div>`}
@@ -472,7 +589,7 @@ function programRhythm(exercises){
 function setRhythm(sets,index){
  return `<div class="set-rhythm" aria-hidden="true">${sets.map((set,i)=>rhythmSegment(1,set.done?'is-done':i===index?'is-active':'')).join('')}</div>`;
 }
-function today(){const d=state.days[currentDay()],active=d.kind==='strength',completed=completedToday(d),hideHero=completed&&!active;return `<div class="stack"><span class="eyebrow">${esc(serverMode?d.full.toUpperCase()+' / '+String(d.date||d.d||'').toUpperCase():'СРЕДА / 02 ДЕКАБРЯ')}</span><h1>Сегодня</h1>${serverMode&&!hideHero?planIssueNotice(d.sourceDay??d.day):''}<small>${hideHero?'Тренировка завершена':serverMode?'Согласованная программа':'Демонстрационная программа · ИИ не подключён'}</small></div>${hideHero?'':`<section class="hero"><button class="hero-open" data-act="todayDetail" aria-label="Открыть обзор сегодняшнего дня"><span class="eyebrow">${d.d} / ${active?'СИЛОВАЯ':d.kind==='recovery'?'ВОССТАНОВЛЕНИЕ':'ОТДЫХ'}</span><h2>${esc(d.title)}</h2>${active?`<div class="metrics">${metric(String(d.ex?.length||0).padStart(2,'0'),'упражнений')}${metric(durationLabel(d)+' мин.','длительность')}</div>${programRhythm(d.ex)}`:'<p class="muted">Сегодня нет запланированной силовой нагрузки.</p>'}<span class="hero-detail">Посмотреть ${active?'тренировку':'день'} ${icon('right',true)}</span></button>${active?primary((state.session&&!state.session.ended?'Продолжить тренировку ':'Начать тренировку ')+icon('arrow',true),'startHome'):`<button class="primary" data-act="go" data-value="plan">Открыть план</button>`}</section>`}${serverMode?'':`<button class="cardio" data-act="cardio">${icon('plus',true)}<span class="grow">${state.cardio?`Кардио · ${state.cardio.minutes} мин`:'Добавить кардио сегодня'}</span>${icon('right',true)}</button>`}${dailyCoachCard(d,completed)}${upcomingOnToday()}`}
+function today(){const d=state.days[currentDay()],active=d.kind==='strength',completed=completedToday(d),hideHero=completed&&!active;return `<div class="stack"><span class="eyebrow">${esc(serverMode?d.full.toUpperCase()+' / '+String(d.date||d.d||'').toUpperCase():'СРЕДА / 02 ДЕКАБРЯ')}</span><h1>Сегодня</h1>${serverMode&&!hideHero?planIssueNotice(d.sourceDay??d.day):''}<small>${hideHero?'Тренировка завершена':serverMode?'Согласованная программа':'Демонстрационная программа · ИИ не подключён'}</small></div>${hideHero?'':`<section class="hero" ${active?`data-workout-card="${esc(d.key??d.day)}"`:""}><button class="hero-open" data-act="todayDetail" aria-label="Открыть обзор сегодняшнего дня"><span class="eyebrow">${d.d} / ${active?'СИЛОВАЯ':d.kind==='recovery'?'ВОССТАНОВЛЕНИЕ':'ОТДЫХ'}</span><h2>${esc(d.title)}</h2>${active?`<div class="metrics">${metric(String(d.ex?.length||0).padStart(2,'0'),'упражнений')}${metric(durationLabel(d)+' мин.','длительность')}</div>${programRhythm(d.ex)}`:'<p class="muted">Сегодня нет запланированной силовой нагрузки.</p>'}<span class="hero-detail">Посмотреть ${active?'тренировку':'день'} ${icon('right',true)}</span></button>${active?primary((state.session&&!state.session.ended?'Продолжить тренировку ':'Начать тренировку ')+icon('arrow',true),'startHome'):`<button class="primary" data-act="go" data-value="plan">Открыть план</button>`}</section>`}${serverMode?'':`<button class="cardio" data-act="cardio">${icon('plus',true)}<span class="grow">${state.cardio?`Кардио · ${state.cardio.minutes} мин`:'Добавить кардио сегодня'}</span>${icon('right',true)}</button>`}${dailyCoachCard(d,completed)}${upcomingOnToday()}`}
 function upcomingOnToday(){
  const dates=serverMode?todayCalendar():null,changes=serverMode?scheduleChanges():[];
  const completed=new Set(historyRecords().filter(s=>s.scheduleKey&&hasRecordedActivity(s)).map(s=>s.scheduleKey));
@@ -515,7 +632,7 @@ function plan(){const days=state.days;const workouts=days.filter(d=>['strength',
  <div class="week-caption" aria-live="polite"><strong>${scheduleWeek===0?'Текущая неделя':scheduleWeek===1?'Следующая неделя':scheduleWeek<0?'Прошлая неделя':'Через две недели'}</strong><small>${dateLabel(displayedDates()[0])} — ${dateLabel(displayedDates()[6])}</small></div>
  <button class="week-arrow" data-act="scheduleWeek" data-value="1" aria-label="Следующая неделя" ${scheduleWeek>=2?'disabled':''}>${icon('right',true)}</button>
  </div>${planIssueNotice()}`:'<small>30 ноября — 6 декабря</small>'}<section class="week" aria-label="Расписание недели">${days.map((d,i)=>`<button class="day${scheduleWeek===0&&i===currentDay()?' selected':''}" style="--day-color:${color(d.kind)}" data-act="day" data-value="${i}"><div class="date stack"><span class="num">${d.d}</span><span class="eyebrow" style="letter-spacing:0">${d.w}</span></div><span class="marker"></span><div class="grow stack"><h3>${esc(d.title)}</h3><small>${esc(d.sub)}</small></div>${d.done?icon('check',true):''}</button>`).join('')}</section><section class="summary"><h2 style="font-size:16px">Нагрузка недели</h2><div class="metrics">${metric(String(workouts.length).padStart(2,'0'),'тренировки',color('strength'))}${metric(String(rec).padStart(2,'0'),'восстановление',color('recovery'))}${metric(String(rest).padStart(2,'0'),'дня отдыха',color('rest'))}</div><div class="weekbar">${days.map(d=>`<span style="background:${d.kind==='done'?'var(--accent)':color(d.kind)}"></span>`).join('')}</div><small>Выполнено ${workouts.filter(d=>d.done).length} из ${workouts.length} тренировок</small>${serverMode?`<small>${esc(scheduleSyncBusy?'Синхронизация расписания…':scheduleSyncError||(!navigator.onLine?'Расписание сохранено на устройстве':'Расписание синхронизируется автоматически'))}</small>`:''}</section>${serverMode?primary('Пересоставить программу','reviseRepdbPlan'):''}`}
-function workout(){const d=state.days[state.detail];if(d.kind!=='strength')return `${top(state.workoutFrom==='today'?'Сегодня':'План','workoutBack')}<div class="stack"><span class="eyebrow">${d.full.toUpperCase()} / ${esc(d.date||d.d+' декабря')}</span><h1>${esc(d.title)}</h1><p class="muted">${esc(d.sub)}</p></div><div class="note"><h2>${d.kind==='done'?'Тренировка завершена':d.kind==='recovery'?'Восстановление':'День отдыха'}</h2><p>${d.kind==='done'?'Детальная история завершённых тренировок будет оформлена на следующем этапе.':'В этот день силовая нагрузка не запланирована.'}</p></div>`;const preparation=plannedPreparation(d),items=plannedExercises(d,preparation),counts=setCounts(items.flatMap(e=>e.sets));return `${top(state.workoutFrom==='today'?'Сегодня':'План','workoutBack')}<div class="stack"><span class="eyebrow accent">${d.full.toUpperCase()} / ${esc(d.date||d.d+' декабря')} · СИЛОВАЯ</span><h1>${esc(d.title)}</h1>${serverMode?planIssueNotice(d.sourceDay??d.day):''}<p class="muted">${serverMode?esc([...new Set(d.ex.flatMap(e=>e[1].split(' · ')))].join(' · ')):d.ex===lower||d.title.includes('Ноги')?'Ноги · ягодицы · кардио':'Грудь · спина · плечи · руки'}</p></div><div class="overview metrics">${metric(durationLabel(d)+' мин.','длительность','var(--accent)')}${metric(String(d.ex.length).padStart(2,'0'),'упражнений')}${metric(counts.work.total,'рабочих подходов')}</div>${overviewWarmup(d,preparation)}<section class="exercise-list"><h2>Упражнения</h2>${overviewLoadStatus(d,preparation,items)}${items.map(overviewExercise).join('')}</section><small>Время включает подходы, назначенный отдых, общую разминку и смену оборудования. Заминка необязательна. Разминочные подходы учитываются отдельно.</small>${serverMode?offlineControl(d.sourceDay??state.detail):''}<div class="schedule"><button data-act="reschedule">Перенести</button><button data-act="cancel">Отменить</button></div>`}
+function workout(){const d=state.days[state.detail];if(d.kind!=='strength')return `${top(state.workoutFrom==='today'?'Сегодня':'План','workoutBack')}<div class="stack"><span class="eyebrow">${d.full.toUpperCase()} / ${esc(d.date||d.d+' декабря')}</span><h1>${esc(d.title)}</h1><p class="muted">${esc(d.sub)}</p></div><div class="note"><h2>${d.kind==='done'?'Тренировка завершена':d.kind==='recovery'?'Восстановление':'День отдыха'}</h2><p>${d.kind==='done'?'Детальная история завершённых тренировок будет оформлена на следующем этапе.':'В этот день силовая нагрузка не запланирована.'}</p></div>`;const preparation=plannedPreparation(d),items=plannedExercises(d,preparation),counts=setCounts(items.flatMap(e=>e.sets));return `${top(state.workoutFrom==='today'?'Сегодня':'План','workoutBack')}<section class="hero workout-summary" data-workout-card="${esc(d.key??d.day)}"><div class="stack"><span class="eyebrow accent">${d.full.toUpperCase()} / ${esc(d.date||d.d+' декабря')} · СИЛОВАЯ</span><h1>${esc(d.title)}</h1>${serverMode?planIssueNotice(d.sourceDay??d.day):''}<p class="muted">${serverMode?esc([...new Set(d.ex.flatMap(e=>e[1].split(' · ')))].join(' · ')):d.ex===lower||d.title.includes('Ноги')?'Ноги · ягодицы · кардио':'Грудь · спина · плечи · руки'}</p></div><div class="overview metrics">${metric(String(d.ex.length).padStart(2,'0'),'упражнений')}${metric(durationLabel(d)+' мин.','длительность')}${metric(counts.work.total,'рабочих подходов')}</div></section>${overviewWarmup(d,preparation)}<section class="exercise-list"><h2>Упражнения</h2>${overviewLoadStatus(d,preparation,items)}${items.map(overviewExercise).join('')}</section><small>Время включает подходы, назначенный отдых, общую разминку и смену оборудования. Заминка необязательна. Разминочные подходы учитываются отдельно.</small>${serverMode?offlineControl(d.sourceDay??state.detail):''}<div class="schedule"><button data-act="reschedule">Перенести</button><button data-act="cancel">Отменить</button></div>`}
 function overviewLoadStatus(day,preparation,items){
  if(!serverMode||!items.some(e=>e.sets.some(s=>s.targetKg==null&&s.weightLabel==='Вес пока не рассчитан')))return '';
  if(warmupRequests.has(warmupKey(day.sourceDay??day.day)))return '<small role="status">Тренер рассчитывает веса…</small>';
@@ -1942,7 +2059,170 @@ document.addEventListener('fullscreenchange',()=>{
 visibleViewport?.addEventListener('resize',sizeForViewport);
 window.addEventListener('resize',sizeForViewport);
 sizeForViewport();
-function render(preserve=false){trackRoute();const folds=preserve?[...root.querySelectorAll('main[aria-label="'+state.page+'"] details[data-fold][open]')].map(x=>x.dataset.fold):[];const prevScroll=preserve?root.querySelector('main')?.scrollTop||0:0;root.dataset.theme=state.theme;document.querySelector('meta[name=theme-color]').content=state.theme==='dark'?'#11141c':'#F2F4F3';const views={startupPage,catalogBrowse,catalogCard,firstWelcome,firstBasic,firstInterview,firstReview,firstPlan,loginPage,onboardingWelcome,onboardingBasic,onboardingInterview,onboardingReview,onboardingPlan,today,plan,workout,readiness,result,warmup,trainingPreview,activeExercise,cardioTimer:cardioTimerScreen,cooldown,sessionResult,profile,personSettings,memorySettings,gymSettings,aiSettings,notificationSettings,appearanceSettings,dataSettings,resetSettings,progress,cycleProgress,bodyProgress,bodyEntry,strengthProgress,exerciseProgress,cardioProgress,historyList,historyDetail,trainerReports,coach:coachHome,coachChat,coachProposals:coachProposalsPage,coachProposalDetail,coachLibrary:coachLibraryPage,coachSavedDetail,coachReports:coachReportsPage};root.innerHTML=appHeader()+`<main aria-label="${state.page}">${views[state.page]()}</main>`+(['today','plan','progress','coach'].includes(state.page)?nav():footer())+modal();for(const key of folds){const el=root.querySelector('main details[data-fold="'+key+'"]');if(el)el.open=true}root.querySelector('main').scrollTop=prevScroll;saveWorkoutDraft();updateScreenLock();if(draftWriteFailed&&workoutDraftStage){const warning=document.createElement('p');warning.className='error';warning.textContent='Не удалось сохранить черновик тренировки. Не закрывай приложение до сохранения результата.';root.querySelector('main').prepend(warning)}}
+const uiMotion = (() => {
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const easing = 'cubic-bezier(.22, .75, .24, 1)';
+  const tabs = ['today','plan','progress','coach'];
+
+  function locateWorkout(main) {
+    const card=main?.querySelector('[data-workout-card]');
+    if (!card) return null;
+    const rect=card.getBoundingClientRect();
+    const viewport=main.getBoundingClientRect();
+    if (rect.bottom<=viewport.top||rect.top>=viewport.bottom) return null;
+    const title=card.querySelector('h1,h2');
+    const metrics=[...card.querySelectorAll('.hero-open .metrics>div,.overview.metrics>div')].slice(0,2);
+    return {card,rect,title,metrics,key:card.dataset.workoutCard};
+  }
+
+  function captureWorkout(main) {
+    if (reducedMotion.matches) return null;
+    const workout=locateWorkout(main);
+    if (!workout) return null;
+    const style=getComputedStyle(workout.card);
+    return {
+      key:workout.key,rect:workout.rect,
+      title:workout.title.getBoundingClientRect(),
+      metrics:workout.metrics.map(metric=>metric.getBoundingClientRect()),
+      surface:{background:style.background,border:style.border,borderRadius:style.borderRadius,boxShadow:style.boxShadow}
+    };
+  }
+
+  function snapshot(root) {
+    const nav = root.querySelector('.nav');
+    const pill = nav?.querySelector('.nav-motion-pill');
+    const main=root.querySelector('main');
+    return {
+      page:main?.getAttribute('aria-label'),
+      workout:captureWorkout(main),
+      period:root.querySelector('main[aria-label=progress] [data-act=progressPeriod][aria-pressed=true]')?.dataset.value,
+      theme:root.dataset.theme,
+      activity:root.querySelector('.rhythm-history')?.getAttribute('aria-label'),
+      weight:root.querySelector('.weight-panel>svg')?.getAttribute('aria-label'),
+      modal:root.querySelector('.sheet')?.getAttribute('aria-label'),
+      sets:[...root.querySelectorAll('.set-rhythm .rhythm-column')].map(mark=>mark.classList.contains('is-done')),
+      pillOffset:pill ? pill.getBoundingClientRect().left-nav.getBoundingClientRect().left : null
+    };
+  }
+
+  function run(element, frames, options={}) {
+    if (!element || reducedMotion.matches || typeof element.animate !== 'function') return;
+    return element.animate(frames,{duration:220,easing,...options});
+  }
+
+  function moveDock(root, previous) {
+    const nav = root.querySelector('.nav');
+    const selected = nav?.querySelector('[aria-current=page]');
+    const pill = nav?.querySelector('.nav-motion-pill');
+    if (!selected || !pill) return;
+
+    const target = selected.offsetLeft;
+    const start = previous.pillOffset ?? target;
+    pill.style.width = selected.offsetWidth+'px';
+    pill.style.transform = 'translateX('+target+'px)';
+    if (Math.abs(start-target)>1) {
+      run(pill,[{transform:'translateX('+start+'px)'},{transform:'translateX('+target+'px)'}],{duration:285});
+    }
+  }
+
+  function revealActivity(main) {
+    main.querySelectorAll('.rhythm-history .chart-track span:not([style*="height:0%"])').forEach((column,index) => {
+      run(column,[{scale:'1 .24',opacity:.43},{scale:'1 1',opacity:1}],{
+        duration:390,delay:Math.min(index*36,160),fill:'backwards'
+      });
+    });
+  }
+
+  function revealWeight(main) {
+    const line = main.querySelector('.weight-trend');
+    if (!line || reducedMotion.matches || !line.getTotalLength) return;
+    const length = line.getTotalLength();
+    if (length>0) {
+      run(line,[{strokeDasharray:length,strokeDashoffset:length},{strokeDasharray:length,strokeDashoffset:0}],{duration:460});
+    }
+  }
+
+  function carry(element, from, duration) {
+    if (!element||!from) return;
+    const to=element.getBoundingClientRect();
+    run(element,[{translate:`${from.x-to.x}px ${from.y-to.y}px`},{translate:'0 0'}],{duration});
+  }
+
+  function expandWorkout(main, previous, opening) {
+    const to=locateWorkout(main);
+    if (!to||to.key!==previous.key||typeof to.card.animate!=='function') return;
+    const {card,rect,title,metrics}=to;
+    const style=getComputedStyle(card);
+    const plate=document.createElement('span');
+    plate.className='workout-motion-surface';
+    plate.setAttribute('aria-hidden','true');
+    Object.assign(plate.style,{background:style.background,border:style.border,borderRadius:style.borderRadius,boxShadow:style.boxShadow});
+    card.prepend(plate);
+    card.classList.add('workout-motion-active');
+    const from=previous.rect;
+    const duration=opening?360:305;
+    const animation=run(plate,[
+      {...previous.surface,transform:`translate(${from.x-rect.x}px,${from.y-rect.y}px) scale(${from.width/rect.width},${from.height/rect.height})`},
+      {transform:'translate(0,0) scale(1)',borderRadius:style.borderRadius}
+    ],{duration});
+    if (animation) animation.finished.catch(()=>{}).finally(()=>{
+      plate.remove();
+      card.classList.remove('workout-motion-active');
+    });
+    carry(title,previous.title,duration);
+    metrics.forEach((metric,i)=>carry(metric,previous.metrics[i],duration));
+    const other=opening?main.querySelector('.exercise-list'):main.querySelector('.daily-coach');
+    run(other,[{opacity:.35,translate:'0 8px'},{opacity:1,translate:'0 0'}],{duration:245,delay:86,fill:'backwards'});
+  }
+
+  function play(root, previous) {
+    const main = root.querySelector('main');
+    const current = snapshot(root);
+    moveDock(root,previous);
+    if (!main || reducedMotion.matches) return;
+    const changed = current.page!==previous.page;
+    const opening=previous.page==='today'&&current.page==='workout';
+    const closing=previous.page==='workout'&&current.page==='today';
+    if (previous.workout&&(opening||closing)) {
+      requestAnimationFrame(()=>{
+        const view=root.querySelector('main');
+        if (view?.getAttribute('aria-label')===current.page&&!reducedMotion.matches) {
+          expandWorkout(view,previous.workout,opening);
+        }
+      });
+    } else if (changed && previous.page && previous.page!=='startupPage') {
+      const bothTabs = tabs.includes(previous.page)&&tabs.includes(current.page);
+      const direction = bothTabs&&tabs.indexOf(current.page)<tabs.indexOf(previous.page)?-1:1;
+      const from = bothTabs ? direction*10+'px 0' : '0 10px';
+      run(main,[{translate:from,opacity:.73},{translate:'0 0',opacity:1}]);
+    }
+    if (current.page==='progress') {
+      const periodChanged=current.period!==previous.period;
+      if (changed||periodChanged||current.activity!==previous.activity) revealActivity(main);
+      if (changed||periodChanged||current.weight!==previous.weight) revealWeight(main);
+    }
+
+    const marked = current.sets.findIndex((done,index)=>done&&!previous.sets[index]);
+    if (current.page==='activeExercise'&&!changed&&marked>=0) {
+      const markers = main.querySelectorAll('.set-rhythm .rhythm-column i');
+      run(markers[marked],[{scale:'.72 1',opacity:.5},{scale:'1 1',opacity:1}],{duration:340});
+      run(main.querySelector('.focus-set'),[
+        {boxShadow:'var(--layer-shadow)'},{boxShadow:'0 0 0 2px var(--accent), var(--layer-shadow)'},{boxShadow:'var(--layer-shadow)'}
+      ],{duration:450});
+    }
+    if (current.modal&&current.modal!==previous.modal) {
+      run(root.querySelector('.sheet-back'),[{opacity:0},{opacity:1}],{duration:160});
+      run(root.querySelector('.sheet'),[{translate:'0 22px'},{translate:'0 0'}],{duration:245});
+    }
+    if (current.theme!==previous.theme&&!changed) {
+      run(main,[{opacity:.82},{opacity:1}],{duration:180});
+    }
+  }
+
+  return {snapshot,play};
+})();
+
+function render(preserve=false){trackRoute();const previousMotion=uiMotion.snapshot(root);const folds=preserve?[...root.querySelectorAll('main[aria-label="'+state.page+'"] details[data-fold][open]')].map(x=>x.dataset.fold):[];const prevScroll=preserve?root.querySelector('main')?.scrollTop||0:0;root.dataset.theme=state.theme;document.querySelector('meta[name=theme-color]').content=state.theme==='dark'?'#11141c':'#F2F4F3';const views={startupPage,catalogBrowse,catalogCard,firstWelcome,firstBasic,firstInterview,firstReview,firstPlan,loginPage,onboardingWelcome,onboardingBasic,onboardingInterview,onboardingReview,onboardingPlan,today,plan,workout,readiness,result,warmup,trainingPreview,activeExercise,cardioTimer:cardioTimerScreen,cooldown,sessionResult,profile,personSettings,memorySettings,gymSettings,aiSettings,notificationSettings,appearanceSettings,dataSettings,resetSettings,progress,cycleProgress,bodyProgress,bodyEntry,strengthProgress,exerciseProgress,cardioProgress,historyList,historyDetail,trainerReports,coach:coachHome,coachChat,coachProposals:coachProposalsPage,coachProposalDetail,coachLibrary:coachLibraryPage,coachSavedDetail,coachReports:coachReportsPage};root.innerHTML=appHeader()+`<main aria-label="${state.page}">${views[state.page]()}</main>`+(['today','plan','progress','coach'].includes(state.page)?nav():footer())+modal();for(const key of folds){const el=root.querySelector('main details[data-fold="'+key+'"]');if(el)el.open=true}root.querySelector('main').scrollTop=prevScroll;uiMotion.play(root,previousMotion);saveWorkoutDraft();updateScreenLock();if(draftWriteFailed&&workoutDraftStage){const warning=document.createElement('p');warning.className='error';warning.textContent='Не удалось сохранить черновик тренировки. Не закрывай приложение до сохранения результата.';root.querySelector('main').prepend(warning)}}
 function go(p,fresh=false){
  if(offlineMode&&['coachChat','coachProposals','firstReview','firstPlan','catalogBrowse'].includes(p)){alert('Для этого раздела нужен интернет.');return}
  if(serverMode&&!activePlan&&['today','plan','progress','coach','trainingPreview','workout'].includes(p))p='firstWelcome';
