@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request, HTTPException, Depends
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from pydantic import BaseModel, Field, model_validator, ValidationError
 from typing import Literal
 from exercise_names import russian_exercise_name, words
@@ -164,7 +164,7 @@ def dependencies():
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "provider": AI_PROVIDER, "currency": AI_CURRENCY, "version": "1.0.18", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "provider": AI_PROVIDER, "currency": AI_CURRENCY, "version": "1.0.19", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -1878,7 +1878,12 @@ def catalog_image(slug: str,pose: Literal["start","peak","main"]):
 
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "index.html", headers={"Cache-Control":"no-store"})
+    # The static build stays a demo on GitHub Pages; a real FORMA backend
+    # enables the authenticated client regardless of its HTTPS domain.
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    html = html.replace('<meta name="forma-server" content="demo">',
+                        '<meta name="forma-server" content="server">', 1)
+    return HTMLResponse(html, headers={"Cache-Control":"no-store"})
 
 @app.get("/{asset}")
 def asset(asset: str):

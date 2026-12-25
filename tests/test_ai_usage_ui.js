@@ -2,6 +2,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const html = fs.readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
+const detection = html.match(/const serverMode=[^;]+;/)[0];
+for (const [protocol, marker, expected] of [['https:', 'server', true], ['https:', 'demo', false], ['http:', 'server', false]]) {
+  const result = vm.runInNewContext(detection+'serverMode', {
+    location:{protocol,hostname:'test.example'},document:{querySelector:()=>({content:marker})}
+  });
+  assert.equal(result,expected);
+}
 const cost = html.slice(html.indexOf('function usageCost('), html.indexOf('async function loadAiUsage('));
 const cards = html.slice(html.indexOf('function aiBalanceCard()'), html.indexOf('function aiSettings()'));
 const ctx = {

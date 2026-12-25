@@ -45,6 +45,18 @@ class ProviderTests(unittest.TestCase):
     def response(self, obj, url, code=200):
         return httpx.Response(code, json=obj, request=httpx.Request("GET", url))
 
+    def test_backend_enables_server_mode_on_any_domain(self):
+        static_html=(self.server.ROOT/"index.html").read_text(encoding="utf-8")
+        self.assertIn('<meta name="forma-server" content="demo">',static_html)
+        with TestClient(self.server.app,base_url="https://test.example") as client:
+            response=client.get("/")
+            self.assertEqual(response.status_code,200)
+            self.assertIn('<meta name="forma-server" content="server">',response.text)
+            self.assertNotIn('<meta name="forma-server" content="demo">',response.text)
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            self.assertIn("1.0.19",response.text)
+            self.assertEqual(client.get("/api/status").status_code,401)
+
     def test_authenticated_status(self):
         r = self.client.get("/api/status", headers=self.headers)
         self.assertEqual(r.status_code, 200)
