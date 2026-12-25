@@ -28,9 +28,22 @@ ROOT = Path(__file__).parent
 DATA = Path(os.getenv("DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 PASSWORD = os.getenv("FORMA_PASSWORD", "")
-KEY = os.getenv("OPENROUTER_API_KEY", "")
-MANAGEMENT_KEY = os.getenv("OPENROUTER_MANAGEMENT_KEY", "").strip()
-MODEL = os.getenv("OPENROUTER_MODEL", "")
+# Provider routing is explicit: never silently send profile data to another service.
+AI_PROVIDER = os.getenv("AI_PROVIDER", "openrouter").strip().lower() or "openrouter"
+if AI_PROVIDER not in {"openrouter", "proxyapi"}:
+    raise RuntimeError("AI_PROVIDER must be openrouter or proxyapi")
+if AI_PROVIDER == "proxyapi":
+    KEY = os.getenv("PROXYAPI_API_KEY", "").strip()
+    MODEL = os.getenv("PROXYAPI_MODEL", "google/gemini-3.1-flash-lite").strip()
+    MANAGEMENT_KEY = KEY  # ProxyAPI requires the balance permission on this API key.
+    AI_CHAT_URL = "https://api.proxyapi.ru/v1/chat/completions"
+    AI_CURRENCY = "RUB"
+else:
+    KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+    MANAGEMENT_KEY = os.getenv("OPENROUTER_MANAGEMENT_KEY", "").strip()
+    MODEL = os.getenv("OPENROUTER_MODEL", "").strip()
+    AI_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+    AI_CURRENCY = "USD"
 if len(PASSWORD) < 16:
     raise RuntimeError("Set FORMA_PASSWORD to a strong password of at least 16 characters")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -46,8 +59,19 @@ def db():
     conn.execute("CREATE TABLE IF NOT EXISTS session_analysis (session_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)")
     conn.execute("""CREATE TABLE IF NOT EXISTS ai_usage (
         generation_id TEXT UNIQUE, created INTEGER NOT NULL, task TEXT NOT NULL, model TEXT NOT NULL,
-        input_tokens INTEGER, output_tokens INTEGER, cost REAL
+        input_tokens INTEGER, output_tokens INTEGER, cost REAL,
+        provider TEXT NOT NULL DEFAULT 'openrouter', currency TEXT NOT NULL DEFAULT 'USD'
     )""")
+    # Old rows were exclusively OpenRouter dollars. Preserve them as-is.
+    # An immediate transaction serializes migration checks across connections.
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(ai_usage)")}
+    if not {"provider", "currency"}.issubset(columns):
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(ai_usage)")}
+        if "provider" not in columns:
+            conn.execute("ALTER TABLE ai_usage ADD COLUMN provider TEXT NOT NULL DEFAULT 'openrouter'")
+        if "currency" not in columns:
+            conn.execute("ALTER TABLE ai_usage ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD'")
     conn.execute("CREATE INDEX IF NOT EXISTS ai_usage_created ON ai_usage(created)")
     conn.commit()
     return conn
@@ -132,14 +156,15 @@ def health():
 @app.get("/api/dependencies", dependencies=[Depends(auth)])
 def dependencies():
     return {"database": health()["ok"], "catalog": (DATA / "repdb" / "exercises.json").is_file(),
-            "openrouter_configured": bool(KEY and MODEL)}
+            "openrouter_configured": AI_PROVIDER == "openrouter" and bool(KEY and MODEL),
+            "ai_configured": bool(KEY and MODEL), "ai_provider": AI_PROVIDER}
 
 
 @app.get("/api/status", dependencies=[Depends(auth)])
 def status(request: Request):
     with db() as c:
         c.execute("SELECT 1")
-    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "version": "1.0.17", "data_epoch": data_epoch})
+    response = JSONResponse({"connected": bool(KEY and MODEL), "model": MODEL, "provider": AI_PROVIDER, "currency": AI_CURRENCY, "version": "1.0.18", "data_epoch": data_epoch})
     if secrets.compare_digest(request.cookies.get("forma_session", ""), session_token()):
         set_session_cookie(response)
     return response
@@ -340,7 +365,7 @@ def chat(payload: Chat):
         p=None
         if reply.change:
             if not plan or payload.topic!="training":
-                raise HTTPException(502,"OpenRouter: изменение возможно только для действующего плана в теме тренировок")
+                raise HTTPException(502,"ИИ: изменение возможно только для действующего плана в теме тренировок")
             ch=reply.change
             new=json.loads(json.dumps(plan,ensure_ascii=False))
             # Do not silently turn an explicit add request into replacement/removal.
@@ -973,43 +998,58 @@ def save_ai_usage(payload, schema_name):
     payload=payload if isinstance(payload,dict) else {}
     usage=payload.get("usage")
     usage=usage if isinstance(usage,dict) else {}
-    cost=usage.get("cost")
+    cost=usage.get("cost_rub", usage.get("cost")) if AI_PROVIDER == "proxyapi" else usage.get("cost")
     if type(cost) not in (int,float) or not 0<=cost<=1e9 or not math.isfinite(cost):
         cost=None
     tokens=[value if type(value) is int and 0<=value<=10**12 else None
             for value in (usage.get("prompt_tokens"),usage.get("completion_tokens"))]
     generation_id=payload.get("id")
+    if AI_PROVIDER == "proxyapi" and isinstance(generation_id,str) and generation_id:
+        generation_id="proxyapi:"+generation_id
     model=payload.get("model")
     try:
         with closing(db()) as c, c:
-            c.execute("""INSERT INTO ai_usage(generation_id,created,task,model,input_tokens,output_tokens,cost)
-                         VALUES (?,?,?,?,?,?,?) ON CONFLICT(generation_id) DO NOTHING""",
+            c.execute("""INSERT INTO ai_usage(generation_id,created,task,model,input_tokens,output_tokens,cost,provider,currency)
+                         VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(generation_id) DO NOTHING""",
                       (generation_id[:200] if isinstance(generation_id,str) and generation_id else None,
                        int(time.time()),AI_USAGE_TASKS.get(schema_name,"other"),
-                       model[:200] if isinstance(model,str) and model else MODEL,*tokens,cost))
+                       model[:200] if isinstance(model,str) and model else MODEL,*tokens,cost,AI_PROVIDER,AI_CURRENCY))
     except sqlite3.Error:
-        logging.getLogger("uvicorn.error").warning("Could not save OpenRouter usage")
+        logging.getLogger("uvicorn.error").warning("Could not save AI usage")
 
 
 @app.get("/api/ai/balance",dependencies=[Depends(auth)])
 def ai_balance():
     headers={"Cache-Control":"no-store"}
+    meta={"provider":AI_PROVIDER,"currency":AI_CURRENCY}
     if not MANAGEMENT_KEY:
-        return JSONResponse({"status":"not_configured"},headers=headers)
+        return JSONResponse({**meta,"status":"not_configured"},headers=headers)
     try:
-        response=httpx.get("https://openrouter.ai/api/v1/credits",
-                           headers={"Authorization":"Bearer "+MANAGEMENT_KEY},timeout=5)
-        response.raise_for_status()
-        data=response.json()["data"]
-        credits,used=data["total_credits"],data["total_usage"]
-        if any(type(x) not in (int,float) or not 0<=x<=1e9 or not math.isfinite(x) for x in (credits,used)):
-            raise ValueError("Invalid credit totals")
-        return JSONResponse({"status":"ok","remaining":round(credits-used,8)},headers=headers)
+        if AI_PROVIDER == "proxyapi":
+            response=httpx.get("https://api.proxyapi.ru/proxyapi/balance",
+                               headers={"Authorization":"Bearer "+MANAGEMENT_KEY},timeout=5)
+            response.raise_for_status()
+            data=response.json()
+            remaining=data["balance"]
+            scope="key_budget" if isinstance(data.get("budget"),dict) else "account"
+        else:
+            response=httpx.get("https://openrouter.ai/api/v1/credits",
+                               headers={"Authorization":"Bearer "+MANAGEMENT_KEY},timeout=5)
+            response.raise_for_status()
+            data=response.json()["data"]
+            credits,used=data["total_credits"],data["total_usage"]
+            if any(type(x) not in (int,float) or not 0<=x<=1e9 or not math.isfinite(x) for x in (credits,used)):
+                raise ValueError("Invalid credit totals")
+            remaining=credits-used
+            scope="account"
+        if type(remaining) not in (int,float) or not -1e9<=remaining<=1e9 or not math.isfinite(remaining):
+            raise ValueError("Invalid balance")
+        return JSONResponse({**meta,"status":"ok","remaining":round(remaining,8),"scope":scope},headers=headers)
     except httpx.HTTPStatusError as exc:
         status="key_denied" if exc.response.status_code in (401,403) else "unavailable"
-    except (httpx.RequestError,ValueError,TypeError,KeyError):
+    except (httpx.RequestError,ValueError,TypeError,KeyError,AttributeError):
         status="unavailable"
-    return JSONResponse({"status":status},headers=headers)
+    return JSONResponse({**meta,"status":status},headers=headers)
 
 
 @app.get("/api/ai/usage",dependencies=[Depends(auth)])
@@ -1017,19 +1057,19 @@ def ai_usage(period: Literal["today","week","month"]="month"):
     today=moscow_now().replace(hour=0,minute=0,second=0,microsecond=0)
     start={"today":today,"week":today-timedelta(days=6),"month":today.replace(day=1)}[period]
     with closing(db()) as c:
-        rows=c.execute("""SELECT task,model,COUNT(*),COUNT(cost),SUM(cost),SUM(input_tokens),SUM(output_tokens)
+        rows=c.execute("""SELECT task,model,provider,currency,COUNT(*),COUNT(cost),SUM(cost),SUM(input_tokens),SUM(output_tokens)
                           FROM ai_usage WHERE created>=? AND created<?
-                          GROUP BY task,model ORDER BY SUM(cost) DESC,COUNT(*) DESC,task,model""",
+                          GROUP BY task,model,provider,currency ORDER BY currency,SUM(cost) DESC,COUNT(*) DESC,task,model""",
                        (int(start.timestamp()),int((today+timedelta(days=1)).timestamp()))).fetchall()
     return {"period":period,"start":start.date().isoformat(),"end":today.date().isoformat(),
-            "rows":[dict(task=task,model=model,requests=requests,priced=priced,cost=cost,
+            "rows":[dict(task=task,model=model,provider=provider,currency=currency,requests=requests,priced=priced,cost=cost,
                          input_tokens=inputs,output_tokens=outputs)
-                    for task,model,requests,priced,cost,inputs,outputs in rows]}
+                    for task,model,provider,currency,requests,priced,cost,inputs,outputs in rows]}
 
 
 def structured(prompt, data, schema, tokens=3000, max_input=45000, retry_validation=False):
     if not KEY or not MODEL:
-        raise HTTPException(503,"OpenRouter is not configured")
+        raise HTTPException(503,"AI provider is not configured")
     if schema.__name__!="ExerciseTranslation":
         if "training_clock" not in data:
             data={**data,"training_clock":training_clock(moscow_now())}
@@ -1053,7 +1093,10 @@ def structured(prompt, data, schema, tokens=3000, max_input=45000, retry_validat
         for attempt in range(2 if retry_validation else 1):
             try:
                 with httpx.Client(timeout=26 if retry_validation else 55) as client:
-                    response=client.post("https://openrouter.ai/api/v1/chat/completions",headers={"Authorization":"Bearer "+KEY},json={"model":MODEL,"messages":messages,"max_tokens":tokens,"response_format":{"type":"json_object"},"usage":{"include":True}})
+                    request_body={"model":MODEL,"messages":messages,"max_tokens":tokens,"response_format":{"type":"json_object"}}
+                    if AI_PROVIDER == "openrouter":
+                        request_body["usage"]={"include":True}
+                    response=client.post(AI_CHAT_URL,headers={"Authorization":"Bearer "+KEY},json=request_body)
                     response.raise_for_status()
                     try:
                         payload=response.json()
@@ -1072,10 +1115,10 @@ def structured(prompt, data, schema, tokens=3000, max_input=45000, retry_validat
                     return schema.model_validate_json(content)
             except httpx.HTTPStatusError as exc:
                 logger.warning("Structured %s HTTP status=%s",schema.__name__,exc.response.status_code)
-                raise HTTPException(502,"OpenRouter HTTP "+str(exc.response.status_code)+": ошибка структурированного запроса")
+                raise HTTPException(502,"ИИ HTTP "+str(exc.response.status_code)+": ошибка структурированного запроса")
             except httpx.RequestError:
                 logger.warning("Structured %s transport error",schema.__name__)
-                raise HTTPException(502,"OpenRouter: ошибка соединения")
+                raise HTTPException(502,"ИИ: ошибка соединения")
             except (ValueError,TypeError,KeyError,IndexError) as exc:
                 # Log only schema locations and types, never model content or input values.
                 if isinstance(exc,ValidationError):
@@ -1084,13 +1127,13 @@ def structured(prompt, data, schema, tokens=3000, max_input=45000, retry_validat
                     errors=[{"type":type(exc).__name__}]
                 logger.warning("Structured %s invalid attempt=%d fields=%s",schema.__name__,attempt+1,json.dumps(errors))
                 if not retry_validation or attempt==1:
-                    raise HTTPException(502,"OpenRouter: не удалось получить корректную структуру рекомендаций. Повтори запрос или пропусти этап.")
+                    raise HTTPException(502,"ИИ: не удалось получить корректную структуру рекомендаций. Повтори запрос или пропусти этап.")
                 messages.append({"role":"user","content":"Предыдущая попытка не прошла проверку. Сформируй ответ заново по исходным данным и JSON Schema. Ошибки: "+json.dumps(errors,ensure_ascii=False)})
     finally:
         model_slots.release()
         if background:
             background_model_slot.release()
-    raise HTTPException(502,"OpenRouter: некорректный структурированный ответ.")
+    raise HTTPException(502,"ИИ: некорректный структурированный ответ.")
 
 
 class PrepItem(BaseModel):
@@ -1530,10 +1573,10 @@ def session_preparation(req: PrepRequest):
     else:
         result=structured(prompt,data,PrepResponse,4000,retry_validation=True)
     if sum(x.seconds or 0 for x in result.items)>900:
-        raise HTTPException(502,"OpenRouter: слишком длительный подготовительный блок")
+        raise HTTPException(502,"ИИ: слишком длительный подготовительный блок")
     indices=[x.exercise_index for x in result.warm_sets]
     if len(set(indices))!=len(indices) or any(j>=len(day["exercises"]) or day["exercises"][j].get("mode")=="time" for j in indices) or sum(x.count for x in result.warm_sets)>8 or (req.phase=="cooldown" and indices):
-        raise HTTPException(502,"OpenRouter: некорректные разминочные подходы")
+        raise HTTPException(502,"ИИ: некорректные разминочные подходы")
     if with_loads:
         validated_starting_loads(result,day,profile)
         with db() as c:
@@ -1561,9 +1604,9 @@ def prepare_offline(day_index: int):
     result=structured(prompt+" Вложи starting_loads внутрь warmup. "+STARTING_LOAD_PROMPT,{"profile":profile,"day":day,"recent_workouts":recent},OfflinePrep,5600,retry_validation=True)
     indices=[x.exercise_index for x in result.warmup.warm_sets]
     if len(set(indices))!=len(indices) or any(j>=len(day["exercises"]) or day["exercises"][j].get("mode")=="time" for j in indices) or sum(x.count for x in result.warmup.warm_sets)>8:
-        raise HTTPException(502,"OpenRouter: некорректные разминочные подходы")
+        raise HTTPException(502,"ИИ: некорректные разминочные подходы")
     if any(j<0 or j>=len(day["exercises"]) for x in result.recovery for j in x.exercise_indices) or sum(x.seconds or 0 for x in result.warmup.items)>900 or sum(x.seconds or 0 for x in result.recovery)>600:
-        raise HTTPException(502,"OpenRouter: некорректный пакет подготовки")
+        raise HTTPException(502,"ИИ: некорректный пакет подготовки")
     validated_starting_loads(result.warmup,day,profile)
     with db() as c:
         if record_value(c,"active_plan")!=plan or record_value(c,"profile")!=profile:
@@ -1617,15 +1660,15 @@ def generate_plan(req: PlanRequest):
     for day in result.days:
         for e in day.exercises:
             if e.id not in aliases or not e.name_ru.strip():
-                raise HTTPException(502,"OpenRouter: неизвестное упражнение или отсутствует название")
+                raise HTTPException(502,"ИИ: неизвестное упражнение или отсутствует название")
             e.id=aliases[e.id]
             if excluded_by_profile(req.profile, {**catalog[e.id], "id":e.id, "name_ru":e.name_ru}):
                 raise HTTPException(422,"Предложение совпало с ограничением профиля. Уточни ограничения и повтори.")
     if sorted(d.day for d in result.days)!=sorted(req.weekdays):
-        raise HTTPException(502,"OpenRouter: план не соответствует выбранным дням")
+        raise HTTPException(502,"ИИ: план не соответствует выбранным дням")
     for d in result.days:
         if len(set(e.id for e in d.exercises))!=len(d.exercises) or sum(e.sets for e in d.exercises)>18:
-            raise HTTPException(502,"OpenRouter: план не прошёл проверку объёма")
+            raise HTTPException(502,"ИИ: план не прошёл проверку объёма")
     plan=result.model_dump()
     for day in plan["days"]:
         for e in day["exercises"]:

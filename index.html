@@ -646,7 +646,7 @@ const moscowDateLabel=(instant,options={})=>new Date(instant).toLocaleDateString
 function dailyKey(){
  const cutoff=Date.now()-7*86400000;
  const chat=coachMessages().filter(m=>m.role==='user'&&m.status==='sent'&&m.time>=cutoff).slice(-5).map(m=>m.id);
- return JSON.stringify(['1.0.17',dailyDate(),activePlan?.proposal_id||null,scheduleWire(scheduleChanges()),historyRecords().map(s=>[s.id,s.revision||0]),bodyRows().map(x=>[x.date,x.revision]),settingsRead('cycle36-4',null)?.data?.analysis?.key||null,chat]);
+ return JSON.stringify(['1.0.18',dailyDate(),activePlan?.proposal_id||null,scheduleWire(scheduleChanges()),historyRecords().map(s=>[s.id,s.revision||0]),bodyRows().map(x=>[x.date,x.revision]),settingsRead('cycle36-4',null)?.data?.analysis?.key||null,chat]);
 }
 function cachedDaily(){const c=settingsRead('dailyCoach31',null);return c&&c.localKey===dailyKey()&&c.date===dailyDate()?c:null}
 function hasRecordedActivity(session){
@@ -1757,7 +1757,8 @@ function planIssueNotice(day){
  ${loggedIn&&!offlineMode?`<div class="plan-notice-actions"><button class="link" data-act="planGymSettings">Мой зал</button>${blocking?`<button class="link" data-act="reviseRepdbPlan">Пересоставить программу</button>`:''}</div>`:''}</details>`;
 }
 
-let serverReady=false, serverModel='', serverBusy=false, serverError='', loggedIn=false;
+let serverReady=false, serverModel='', serverProvider='openrouter', serverBusy=false, serverError='', loggedIn=false;
+function aiProviderName(provider=serverProvider){return provider==='proxyapi'?'ProxyAPI':'OpenRouter'}
 const epochKey='forma-data-epoch';
 let dataEpoch='0', resetBusy=false, resetError='';
 function savedDataEpoch(){try{return localStorage.getItem(epochKey)||'0'}catch(_){return '0'}}
@@ -1796,10 +1797,10 @@ function resetSettings(){
  ${primary(resetBusy?'Создаём копию и очищаем данные…':'Сбросить данные','resetForma',resetBusy)}
  ${resetError?`<p class="error" role="alert">${esc(resetError)}</p>`:''}`;
 }
-async function api(path,method='GET',body,token,timeoutMs=90000){const headers={};if(body!==undefined)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;if(method!=='GET')headers['X-Forma-Data-Epoch']=dataEpoch;const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch('/api/'+path,{method,headers,credentials:'same-origin',cache:'no-store',signal:ctl.signal,...(body===undefined?{}:{body:JSON.stringify(body)})});if(!r.ok){const epoch=r.headers.get('X-Forma-Data-Epoch');if(epoch&&await reconcileDataEpoch(epoch)){location.reload();throw Error('Данные FORMA были сброшены.')}let detail='';if([409,422,502].includes(r.status)){try{const error=await r.json();if(typeof error.detail==='string')detail=(error.detail==='No scheduled workout'?'На выбранный день в согласованной программе нет тренировки. Вернись к плану и выбери тренировку.':error.detail.slice(0,250));else if(Array.isArray(error.detail))detail='Некорректные данные запроса: '+error.detail.map(x=>(x.loc||[]).slice(1).join('.')+' — '+x.msg).join('; ').slice(0,250)}catch(e){}}const e=new Error(detail||({401:'Нужно войти заново',429:'Слишком частые запросы. Повтори через несколько секунд.',502:'OpenRouter не ответил. Проверь модель и баланс.',503:'OpenRouter не настроен',409:'Данные изменились. Обнови приложение и повтори.'})[r.status]||'Ошибка сервера '+r.status);e.status=r.status;if(r.status===401){loggedIn=false;serverReady=false;}throw e;}return await r.json()}finally{clearTimeout(timeout)}}
+async function api(path,method='GET',body,token,timeoutMs=90000){const headers={};if(body!==undefined)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;if(method!=='GET')headers['X-Forma-Data-Epoch']=dataEpoch;const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch('/api/'+path,{method,headers,credentials:'same-origin',cache:'no-store',signal:ctl.signal,...(body===undefined?{}:{body:JSON.stringify(body)})});if(!r.ok){const epoch=r.headers.get('X-Forma-Data-Epoch');if(epoch&&await reconcileDataEpoch(epoch)){location.reload();throw Error('Данные FORMA были сброшены.')}let detail='';if([409,422,502].includes(r.status)){try{const error=await r.json();if(typeof error.detail==='string')detail=(error.detail==='No scheduled workout'?'На выбранный день в согласованной программе нет тренировки. Вернись к плану и выбери тренировку.':error.detail.slice(0,250));else if(Array.isArray(error.detail))detail='Некорректные данные запроса: '+error.detail.map(x=>(x.loc||[]).slice(1).join('.')+' — '+x.msg).join('; ').slice(0,250)}catch(e){}}const e=new Error(detail||({401:'Нужно войти заново',429:'Слишком частые запросы. Повтори через несколько секунд.',502:'ИИ не ответил. Проверь модель и баланс.',503:'ИИ не настроен',409:'Данные изменились. Обнови приложение и повтори.'})[r.status]||'Ошибка сервера '+r.status);e.status=r.status;if(r.status===401){loggedIn=false;serverReady=false;}throw e;}return await r.json()}finally{clearTimeout(timeout)}}
 async function refreshCoachChanges(){liveCoachChanges=(await api('coach/changes')).proposals||[]}
-async function loadServer(){const s=await api('status','GET',undefined,undefined,8000);loggedIn=true;serverReady=s.connected;serverModel=s.model;const data=await api('messages');const key=dailyKey(),existing=coachMessages(),remote=data.messages.flatMap(m=>[{id:m.id,topic:m.topic,role:'user',text:m.question,time:m.created*1000,status:'sent'},{id:m.id+'-answer',topic:m.topic,role:'assistant',text:m.answer,time:m.created*1000,status:'sent'}]);const ids=new Set(remote.map(m=>m.id));coachWrite('messages',[...remote,...existing.filter(m=>!ids.has(m.id))].sort((a,b)=>a.time-b.time));if(state.page==='today'&&key!==dailyKey()){render(true);refreshDaily()}await refreshCoachChanges();}
-function serverStatus(){if(offlineMode)return 'Офлайн · сохранённая программа';return !serverMode?'Деморежим':!loggedIn?'Требуется вход':!serverReady?'OpenRouter не настроен':'OpenRouter · '+serverModel}
+async function loadServer(){const s=await api('status','GET',undefined,undefined,8000);loggedIn=true;serverReady=s.connected;serverModel=s.model;serverProvider=s.provider||'openrouter';const data=await api('messages');const key=dailyKey(),existing=coachMessages(),remote=data.messages.flatMap(m=>[{id:m.id,topic:m.topic,role:'user',text:m.question,time:m.created*1000,status:'sent'},{id:m.id+'-answer',topic:m.topic,role:'assistant',text:m.answer,time:m.created*1000,status:'sent'}]);const ids=new Set(remote.map(m=>m.id));coachWrite('messages',[...remote,...existing.filter(m=>!ids.has(m.id))].sort((a,b)=>a.time-b.time));if(state.page==='today'&&key!==dailyKey()){render(true);refreshDaily()}await refreshCoachChanges();}
+function serverStatus(){if(offlineMode)return 'Офлайн · сохранённая программа';return !serverMode?'Деморежим':!loggedIn?'Требуется вход':!serverReady?'ИИ не настроен':aiProviderName()+' · '+serverModel}
 function startupPage(){return `<div class="onboarding-hero"><span class="coach-avatar">F.</span><h1>FORMA</h1><p class="muted">${esc(serverError||'Открываем приложение…')}</p>${serverError?primary('Повторить','retryStartup'):''}</div>`;}
 function loginPage(){const cached=settingsRead('activePlan19',null),draft=readWorkoutDraft();return `<div class="onboarding-hero"><span class="coach-avatar">F.</span><h1>Вход в FORMA</h1><p class="muted">Введи пароль FORMA_PASSWORD, который настроил в Coolify. Не API-ключ.</p><label class="field">Пароль<input id="serverPassword" type="password" autocomplete="current-password"></label>${serverError?`<p class="error">${esc(serverError)}</p>`:''}${primary(serverBusy?'Вход…':'Войти','serverLogin',serverBusy)}<small>Пароль передаётся по HTTPS и не записывается в локальное хранилище.</small>${cached&&draft?`<button class="secondary-btn" data-act="resumeOfflineDraft">Вернуться к тренировке офлайн</button>`:''}</div>`;}
 async function serverLogin(){if(serverBusy)return;const pw=val('serverPassword');if(!pw)return;serverBusy=true;serverError='';render();try{await api('login','POST',undefined,pw);offlineMode=false;await bootForma();}catch(e){serverError=e.message;go('loginPage')}finally{serverBusy=false;render(true)}}
@@ -1819,7 +1820,7 @@ async function syncProfile(){
   profileFeedback('Память тренера обновлена.');
  }catch(e){profileFeedback(e.message)}
 }
-async function realSend(id){if(offlineMode||!navigator.onLine){alert('Сообщение сохранено. Отправь его при появлении связи.');return}if(serverBusy)return;if(!loggedIn){go('loginPage');return}if(!serverReady){alert('OpenRouter не настроен на сервере.');return}const m=coachMessages().find(x=>x.id===id&&x.role==='user');if(!m)return;serverBusy=true;serverError='';render(true);try{await syncHistory();await syncBody();const data=await api('chat','POST',{id:m.id,topic:m.topic,text:m.text});const rows=coachMessages().filter(x=>x.id!==m.id+'-answer');const q=rows.find(x=>x.id===id);if(q)q.status='sent';rows.push({id:id+'-answer',topic:m.topic,role:'assistant',text:data.answer,time:Date.now(),status:'sent'});coachWrite('messages',rows);await refreshCoachChanges()}catch(e){serverError=e.message;if(e.status===401)go('loginPage')}finally{serverBusy=false;render(true);if(state.page==='coachChat')scrollCoachBottom();else if(state.page==='today')refreshDaily()}}
+async function realSend(id){if(offlineMode||!navigator.onLine){alert('Сообщение сохранено. Отправь его при появлении связи.');return}if(serverBusy)return;if(!loggedIn){go('loginPage');return}if(!serverReady){alert('ИИ не настроен на сервере.');return}const m=coachMessages().find(x=>x.id===id&&x.role==='user');if(!m)return;serverBusy=true;serverError='';render(true);try{await syncHistory();await syncBody();const data=await api('chat','POST',{id:m.id,topic:m.topic,text:m.text});const rows=coachMessages().filter(x=>x.id!==m.id+'-answer');const q=rows.find(x=>x.id===id);if(q)q.status='sent';rows.push({id:id+'-answer',topic:m.topic,role:'assistant',text:data.answer,time:Date.now(),status:'sent'});coachWrite('messages',rows);await refreshCoachChanges()}catch(e){serverError=e.message;if(e.status===401)go('loginPage')}finally{serverBusy=false;render(true);if(state.page==='coachChat')scrollCoachBottom();else if(state.page==='today')refreshDaily()}}
 
 
 let intakeBusy=false,intakeError='',activePlan=null;
@@ -1899,7 +1900,7 @@ function changeSchedule(to){
  settingsWrite('dailyCoach31',null);dailyEpoch++;dailyBusy=false;refreshSchedule();go('plan');syncSchedule();
 }
 function firstWelcome(){return `<div class="onboarding-hero"><span class="coach-avatar">F.</span><h1>Знакомство с тренером</h1><p>Заполни базовые параметры и ответь на вопросы о тренировках. Затем проверь, что тренер понял правильно, и реши, подходит ли тебе предложенный план.</p></div>${loggedIn?'<button class="link" data-act="resetSettings">Сбросить данные</button>':''}`;}
-function firstBasic(){const a=intakeData().basic;return `${top('Назад','firstWelcome')}<span class="eyebrow accent">01 / ТВОИ ПАРАМЕТРЫ</span><h1>Немного о тебе</h1>${fieldText('Возраст','firstAge',a.age,'number','min="18" max="100" required')}${fieldText('Рост, см','firstHeight',a.height,'number','min="100" max="250" required')}${fieldText('Вес, кг','firstWeight',a.weight,'number','min="25" max="350" step="0.1" required')}<label class="field">Пол<select id="firstSex"><option value="">Не указан</option>${['Мужской','Женский','Другой'].map(x=>`<option ${a.sex===x?'selected':''}>${x}</option>`).join('')}</select></label><p class="muted">Данные будут переданы серверу FORMA и OpenRouter для составления программы.</p><label class="row"><input id="firstConsent" type="checkbox" ${a.consent?'checked':''}> Согласен на передачу данных для работы тренера</label>`;}
+function firstBasic(){const a=intakeData().basic;return `${top('Назад','firstWelcome')}<span class="eyebrow accent">01 / ТВОИ ПАРАМЕТРЫ</span><h1>Немного о тебе</h1>${fieldText('Возраст','firstAge',a.age,'number','min="18" max="100" required')}${fieldText('Рост, см','firstHeight',a.height,'number','min="100" max="250" required')}${fieldText('Вес, кг','firstWeight',a.weight,'number','min="25" max="350" step="0.1" required')}<label class="field">Пол<select id="firstSex"><option value="">Не указан</option>${['Мужской','Женский','Другой'].map(x=>`<option ${a.sex===x?'selected':''}>${x}</option>`).join('')}</select></label><p class="muted">Данные будут переданы серверу FORMA и провайдеру ИИ (${esc(aiProviderName())}) для составления программы.</p><label class="row"><input id="firstConsent" type="checkbox" ${a.consent?'checked':''}> Согласен на передачу данных для работы тренера</label>`;}
 function captureFirstBasic(){const d=intakeData();d.basic={age:val('firstAge'),height:val('firstHeight'),weight:val('firstWeight'),sex:val('firstSex'),consent:!!root.querySelector('#firstConsent')?.checked};return d}
 async function beginIntake(){
  if(intakeBusy)return;
@@ -1935,8 +1936,8 @@ function coachHome(){const messages=coachMessages(),pending=historyRecords().fil
 function chatFormatted(s){return esc(s).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/^#{1,3}\s+(.+)$/gm,'<strong>$1</strong>')}
 function changeStatus(p){return ({pending:'Ожидает решения',accepted:'Принято',rejected:'Отклонено',stale:'Устарело — план изменился'})[p.status]||'Неизвестно'}
 function chatChange(m){const p=coachProposals().find(x=>m.id===x.id+'-answer');return p?`<button class="proposal-option" data-act="coachProposalDetail" data-value="${esc(p.id)}"><strong>${esc(p.title)}</strong><small>${esc(changeStatus(p))} · ${esc([p.before?.name,p.after?.name].filter(Boolean).join(' → '))}</small></button>`:''}
-function coachChat(){const t=coachTopics.find(t=>t.id===state.coachTopic)||coachTopics[0],messages=coachMessages().filter(m=>m.topic===t.id);return `<div class="topbar"><button class="back" data-act="coachBack">${icon('left',true)} Тренер</button></div><div class="stack"><h1>${t.name}</h1><small>${t.desc}</small></div><div class="chat-status"><span class="offline-dot"></span><small>${esc(serverStatus())}</small></div>${messages.length?`<section class="message-list">${messages.map(m=>`<div class="chat-message ${m.role==='assistant'?'assistant-message':'user-message'}"><p class="chat-formatted">${chatFormatted(m.text)}</p>${m.role==='assistant'?chatChange(m):''}<small>${new Date(m.time).toLocaleTimeString('ru-RU',{timeZone:trainingZone,hour:'2-digit',minute:'2-digit'})} · ${m.role==='assistant'?'Тренер':m.status==='sent'?'Отправлено':'Не отправлено'}</small>${m.role==='assistant'?`<button class="link" data-act="saveCoachMessage" data-value="${esc(m.id)}">Сохранить рекомендацию</button>`:serverMode&&m.status!=='sent'?`<button class="link" data-act="retryCoach" data-value="${esc(m.id)}" ${serverBusy?'disabled':''}>Отправить</button>`:''}</div>`).join('')}</section>`:`<div class="chat-empty"><span class="coach-avatar">F.</span><h2>Начни разговор</h2><p class="muted">${serverMode?'Задай вопрос тренеру. Сообщения отправляются через сервер в OpenRouter.':'Здесь можно подготовить вопрос и сохранить его на устройстве.'}</p><button class="suggested-prompt" data-act="coachPrompt">${esc(t.prompt)} ${icon('right',true)}</button></div>`}${serverBusy?'<p class="muted">Тренер готовит ответ…</p>':''}${serverError?`<p class="error">${esc(serverError)}</p>`:''}${state.coachStoreError?'<p class="error">Не удалось сохранить сообщение. Попробуй ещё раз.</p>':''}`;}
-function coachComposer(){const draft=state.coachDrafts[state.coachTopic]||'';return `<div class="bottom chat-bottom"><div class="chat-composer"><textarea id="coachDraft" rows="2" placeholder="Написать тренеру…" aria-label="Сообщение тренеру">${esc(draft)}</textarea><button class="chat-send" data-act="coachSend" aria-label="Отправить сообщение" ${draft.trim()&&!serverBusy?'':'disabled'}>${icon('arrow',true)}</button></div><small>${serverMode?'Сообщение будет передано OpenRouter':'Сообщение сохраняется локально'}</small></div>`;}
+function coachChat(){const t=coachTopics.find(t=>t.id===state.coachTopic)||coachTopics[0],messages=coachMessages().filter(m=>m.topic===t.id);return `<div class="topbar"><button class="back" data-act="coachBack">${icon('left',true)} Тренер</button></div><div class="stack"><h1>${t.name}</h1><small>${t.desc}</small></div><div class="chat-status"><span class="offline-dot"></span><small>${esc(serverStatus())}</small></div>${messages.length?`<section class="message-list">${messages.map(m=>`<div class="chat-message ${m.role==='assistant'?'assistant-message':'user-message'}"><p class="chat-formatted">${chatFormatted(m.text)}</p>${m.role==='assistant'?chatChange(m):''}<small>${new Date(m.time).toLocaleTimeString('ru-RU',{timeZone:trainingZone,hour:'2-digit',minute:'2-digit'})} · ${m.role==='assistant'?'Тренер':m.status==='sent'?'Отправлено':'Не отправлено'}</small>${m.role==='assistant'?`<button class="link" data-act="saveCoachMessage" data-value="${esc(m.id)}">Сохранить рекомендацию</button>`:serverMode&&m.status!=='sent'?`<button class="link" data-act="retryCoach" data-value="${esc(m.id)}" ${serverBusy?'disabled':''}>Отправить</button>`:''}</div>`).join('')}</section>`:`<div class="chat-empty"><span class="coach-avatar">F.</span><h2>Начни разговор</h2><p class="muted">${serverMode?'Задай вопрос тренеру. Сообщения отправляются через сервер провайдеру ИИ.':'Здесь можно подготовить вопрос и сохранить его на устройстве.'}</p><button class="suggested-prompt" data-act="coachPrompt">${esc(t.prompt)} ${icon('right',true)}</button></div>`}${serverBusy?'<p class="muted">Тренер готовит ответ…</p>':''}${serverError?`<p class="error">${esc(serverError)}</p>`:''}${state.coachStoreError?'<p class="error">Не удалось сохранить сообщение. Попробуй ещё раз.</p>':''}`;}
+function coachComposer(){const draft=state.coachDrafts[state.coachTopic]||'';return `<div class="bottom chat-bottom"><div class="chat-composer"><textarea id="coachDraft" rows="2" placeholder="Написать тренеру…" aria-label="Сообщение тренеру">${esc(draft)}</textarea><button class="chat-send" data-act="coachSend" aria-label="Отправить сообщение" ${draft.trim()&&!serverBusy?'':'disabled'}>${icon('arrow',true)}</button></div><small>${serverMode?'Сообщение будет передано '+aiProviderName():'Сообщение сохраняется локально'}</small></div>`;}
 function saveCoachDraft(){const el=document.querySelector('#coachDraft'),draft=(el?.value||state.coachDrafts[state.coachTopic]||'').trim();if(!draft||serverBusy)return;if(serverMode&&!loggedIn){go('loginPage');return}const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);const messages=coachMessages();messages.push({id,topic:state.coachTopic,role:'user',text:draft,time:Date.now(),status:'local'});if(coachWrite('messages',messages)){state.coachDrafts[state.coachTopic]='';render();scrollCoachBottom();if(serverMode)realSend(id);}else render(true)}
 function scrollCoachBottom(){const m=root.querySelector('main');if(m)m.scrollTop=m.scrollHeight}
 function coachProposalsPage(){const all=coachProposals();return `${top('Тренер','coachBack')}<h1>Изменения программы</h1><p class="muted">Тренер предлагает изменения, а ты решаешь, принимать ли их.</p>${all.length?all.map(p=>`<button class="progress-link" data-act="coachProposalDetail" data-value="${esc(p.id)}"><span class="grow stack"><strong>${esc(p.title)}</strong><small>${changeStatus(p)}</small></span>${icon('right',true)}</button>`).join(''):'<div class="progress-empty"><div class="empty-symbol">'+icon('calendar')+'</div><h2>Нет предложений</h2><p class="muted">После анализа нагрузки здесь появятся варианты корректировки плана с обоснованием. Текущая программа не меняется без твоего согласия.</p></div>'}<small>Изменения применяются только после подтверждения.</small>`;}
@@ -1953,7 +1954,7 @@ function placeholder(p){const coach=p==='coach';return `<div class="row between"
 const settingsRead=(k,d)=>{try{return JSON.parse(localStorage.getItem('forma-settings-'+k)||'null')??d}catch(e){return d}};
 function settingsWrite(k,v){try{localStorage.setItem('forma-settings-'+k,JSON.stringify(v));return true}catch(e){alert('Не удалось сохранить настройки.');return false}}
 const settingRow=(name,desc,action)=>`<button class="progress-link" data-act="${action}"><span class="grow stack"><strong>${name}</strong><small>${esc(desc)}</small></span>${icon('right',true)}</button>`;
-function profile(){const p=settingsRead('person',{});return `${top('Назад','profileBack')}<h1>Профиль</h1><section class="trainer-intro"><div class="row"><span class="coach-avatar">${icon('info')}</span><div class="grow stack"><h2>${esc(p.name||'Мой профиль')}</h2><small>${p.goal?esc(p.goal):'Персональные данные пока не заполнены'}</small></div></div></section><h2>Обо мне</h2>${serverMode?'':settingRow('Знакомство с тренером','Продолжить или изменить анкету','obResume')}${settingRow('Личные данные','Параметры, опыт, цели','personSettings')}${settingRow('Память тренера','Факты, ограничения и предпочтения','memorySettings')}${settingRow('Мой зал','Доступное оборудование','gymSettings')}<h2>Приложение</h2>${settingRow('ИИ и OpenRouter',serverStatus(),'aiSettings')}${settingRow('Уведомления','Напоминания и сигналы','notificationSettings')}${settingRow('Оформление',state.theme==='dark'?'Тёмная тема':'Светлая тема','appearanceSettings')}${settingRow('Данные','Локальное хранение и экспорт','dataSettings')}<small>FORMA · версия 1.0.17</small>`;}
+function profile(){const p=settingsRead('person',{});return `${top('Назад','profileBack')}<h1>Профиль</h1><section class="trainer-intro"><div class="row"><span class="coach-avatar">${icon('info')}</span><div class="grow stack"><h2>${esc(p.name||'Мой профиль')}</h2><small>${p.goal?esc(p.goal):'Персональные данные пока не заполнены'}</small></div></div></section><h2>Обо мне</h2>${serverMode?'':settingRow('Знакомство с тренером','Продолжить или изменить анкету','obResume')}${settingRow('Личные данные','Параметры, опыт, цели','personSettings')}${settingRow('Память тренера','Факты, ограничения и предпочтения','memorySettings')}${settingRow('Мой зал','Доступное оборудование','gymSettings')}<h2>Приложение</h2>${settingRow('ИИ и расходы',serverStatus(),'aiSettings')}${settingRow('Уведомления','Напоминания и сигналы','notificationSettings')}${settingRow('Оформление',state.theme==='dark'?'Тёмная тема':'Светлая тема','appearanceSettings')}${settingRow('Данные','Локальное хранение и экспорт','dataSettings')}<small>FORMA · версия 1.0.18</small>`;}
 function fieldText(label,id,value,type='text',extra=''){return `<label class="field">${label}<input id="${id}" type="${type}" value="${esc(value??'')}" ${extra}></label>`}
 function personSettings(){const p=settingsRead('person',{});return `${top('Профиль','settingsBack')}<h1>Личные данные</h1>${fieldText('Имя (необязательно)','personName',p.name)}<div class="settings-grid">${fieldText('Возраст','personAge',p.age,'number','min="18" max="100"')}${fieldText('Рост, см','personHeight',p.height,'number','min="100" max="250"')}${fieldText('Вес, кг','personWeight',p.weight,'number','min="25" max="350" step="0.1"')}</div><label class="field">Пол<select id="personSex"><option value="">Не указан</option>${['Мужской','Женский','Другой'].map(x=>`<option ${p.sex===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="field">Цели<textarea id="personGoal" rows="3">${esc(p.goal||'')}</textarea></label><label class="field">Опыт тренировок<textarea id="personExperience" rows="3">${esc(p.experience||'')}</textarea></label><label class="field">Ограничения и особенности<textarea id="personLimits" rows="3">${esc(p.limits||'')}</textarea></label><label class="field">Исключить упражнения по названию<textarea id="personExclusions" rows="2" placeholder="Названия через точку с запятой">${esc(p.exercise_exclusions||'')}</textarea></label><p id="profileFeedback" role="status">${serverMode?'Изменения профиля сохраняются у тренера.':''}</p>`;}
 function memorySettings(){const rows=settingsRead('memory',[]);return `${top('Профиль','settingsBack')}<h1>Память тренера</h1><p class="muted">Факты, которые тренер сможет учитывать во всех диалогах. Сейчас записи добавляются вручную.</p>${rows.length?rows.map((m,i)=>`<section class="memory-row"><p>${esc(m)}</p><button class="link" data-act="memoryEdit" data-value="${i}">Изменить</button><button class="set-delete" data-act="memoryDelete" data-value="${i}" aria-label="Удалить запись">${icon('x',true)}</button></section>`).join(''):'<div class="empty"><h2>Память пока пуста</h2><p>Здесь будут важные ограничения, предпочтения и наблюдения.</p></div>'}${primary('Добавить факт','memoryAdd')}`;}
@@ -1963,13 +1964,12 @@ function gymSettings(){const g=settingsRead('gym',{name:'',equipment:[],notes:''
 const aiUsagePeriods=[['today','Сегодня'],['week','7 дней'],['month','Месяц']];
 const aiUsageTasks={chat:'Чат',plan:'Составление плана',analysis:'Разбор тренировок',intake:'Знакомство',daily:'Советы на главной',preparation:'Подготовка к тренировке',translation:'Перевод упражнений',other:'Другие запросы'};
 let usagePeriod='month',usageResult=null,usagePending=false,usageError='',usageRequest=0;
-function usageCost(value,exact=false){
+function usageCost(value,currency='USD',exact=false){
  if(value==null)return '—';
- if(value===0)return '$0';
  const digits=exact?8:value>=1?2:4;
  const minimum=10**-digits;
- if(value<minimum)return '< $'+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:digits}).format(minimum);
- return '$'+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:digits}).format(value);
+ const format=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency,minimumFractionDigits:0,maximumFractionDigits:digits}).format(n);
+ return value>0&&value<minimum?'< '+format(minimum):format(value);
 }
 async function loadAiUsage(period=usagePeriod){
  if(!serverMode)return;
@@ -1993,13 +1993,17 @@ async function loadAiBalance(){
 }
 function aiBalanceCard(){
  const status=aiBalanceResult?.status;
- const accountBalance=status==='ok'?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD'}).format(aiBalanceResult.remaining):'—';
+ const provider=aiBalanceResult?.provider||serverProvider;
+ const name=aiProviderName(provider);
+ const currency=aiBalanceResult?.currency||(provider==='proxyapi'?'RUB':'USD');
+ const accountBalance=status==='ok'?new Intl.NumberFormat('ru-RU',{style:'currency',currency}).format(aiBalanceResult.remaining):'—';
  const details=aiBalanceLoading?'Обновляем баланс…':
-  status==='not_configured'?'Ключ управления не задан в Coolify.':
-  status==='key_denied'?'Проверь доступ ключа управления.':
-  status==='unavailable'?'Не удалось получить баланс.':'Весь аккаунт OpenRouter';
+  status==='not_configured'?(provider==='proxyapi'?'Ключ ProxyAPI не задан в Coolify.':'Ключ управления не задан в Coolify.'):
+  status==='key_denied'?(provider==='proxyapi'?'Разреши запрос баланса в настройках ключа ProxyAPI.':'Проверь доступ ключа управления.'):
+  status==='unavailable'?'Не удалось получить баланс.':
+  aiBalanceResult?.scope==='key_budget'?'Остаток бюджета ключа (не общий баланс)':'Весь аккаунт '+name;
  return `<section class="router-balance" aria-labelledby="router-balance-title">
-  <div class="router-balance-head"><h2 id="router-balance-title">Остаток OpenRouter</h2>
+  <div class="router-balance-head"><h2 id="router-balance-title">Остаток ${esc(name)}</h2>
    ${status==='not_configured'?'':`<button class="router-refresh" type="button" data-act="refreshAiBalance" aria-label="Обновить баланс" ${aiBalanceLoading?'disabled':''}><span aria-hidden="true">↻</span></button>`}</div>
   <strong class="router-balance-value">${esc(accountBalance)}</strong>
   <p class="router-balance-note" role="status">${esc(details)}</p>
@@ -2009,18 +2013,28 @@ function aiUsage(){
  const controls=`<div class="period-control router-period" role="group" aria-label="Период расходов">${aiUsagePeriods.map(([value,label])=>`<button type="button" data-act="aiUsagePeriod" data-value="${value}" aria-pressed="${usagePeriod===value}">${label}</button>`).join('')}</div>`;
  const rows=usageResult?.rows||[];
  const total=rows.reduce((sum,row)=>({
-  requests:sum.requests+row.requests,priced:sum.priced+row.priced,cost:sum.cost+(row.cost??0),
+  requests:sum.requests+row.requests,priced:sum.priced+row.priced,
   input:sum.input+(row.input_tokens??0),output:sum.output+(row.output_tokens??0)
- }),{requests:0,priced:0,cost:0,input:0,output:0});
+ }),{requests:0,priced:0,input:0,output:0});
+ // Costs in different currencies are never added or compared in one spend bar.
+ const currencyOf=row=>row.currency==='RUB'?'RUB':'USD';
+ const currencies=[...new Set(rows.map(currencyOf))].sort((a,b)=>a===(serverProvider==='proxyapi'?'RUB':'USD')?-1:b===(serverProvider==='proxyapi'?'RUB':'USD')?1:0);
+ const groups=currencies.map(currency=>{
+  const list=rows.filter(row=>currencyOf(row)===currency);
+  const known=list.reduce((n,row)=>n+row.priced,0);
+  return {currency,list,known,cost:known?list.reduce((n,row)=>n+(row.cost??0),0):null};
+ });
  const missing=total.requests-total.priced;
  const hasTokens=rows.some(row=>row.input_tokens!=null||row.output_tokens!=null);
- const fullCost=total.priced?total.cost:null;
  const displayDate=usageResult?dateLabel(calendarDate(usageResult.start))+(usageResult.start!==usageResult.end?' — '+dateLabel(calendarDate(usageResult.end)):''):'';
  const taskLabel=row=>aiUsageTasks[row.task]||'Другие запросы';
- const priced=rows.filter(row=>row.cost>0).sort((a,b)=>b.cost-a.cost);
- const bar=fullCost>0?`<figure class="router-spend-bar" aria-label="${esc(priced.map(row=>taskLabel(row)+': '+usageCost(row.cost)).join('; '))}">${priced.map(row=>`<span style="flex-grow:${row.cost/fullCost}" title="${esc(taskLabel(row))}"></span>`).join('')}</figure>`:'';
  const summary=rows.length?`
-  <div class="router-spend"><span>${missing?'Учтённый расход':'Потрачено'}</span><strong>${esc(usageCost(fullCost))}</strong></div>${bar}
+  ${groups.map(group=>{
+   const priced=group.list.filter(row=>row.cost>0).sort((a,b)=>b.cost-a.cost);
+   const bar=group.cost>0?`<figure class="router-spend-bar" aria-label="${esc(priced.map(row=>taskLabel(row)+': '+usageCost(row.cost,group.currency)).join('; '))}">${priced.map(row=>`<span style="flex-grow:${row.cost/group.cost}" title="${esc(taskLabel(row))}"></span>`).join('')}</figure>`:'';
+   const unknown=group.list.some(row=>row.requests!==row.priced);
+   return `<div class="router-spend"><span>${unknown?'Учтённый расход':'Потрачено'} · ${group.currency==='RUB'?'₽':'$'}</span><strong>${esc(usageCost(group.cost,group.currency))}</strong></div>${bar}`;
+  }).join('')}
   <div class="router-stats">
    <div><small>Запросы</small><strong>${nf(total.requests)}</strong></div>
    <div><small>Токены</small><strong>${hasTokens?nf(total.input+total.output):'—'}</strong></div>
@@ -2029,9 +2043,9 @@ function aiUsage(){
   <details class="router-details" data-fold="ai-usage-details">
    <summary><span>Детализация</span><small>${rows.length}</small></summary>
    <div class="router-detail-body">
-    <p>Точная сумма <strong>${esc(usageCost(fullCost,true))}</strong></p>
+    ${groups.map(group=>`<p>Точная сумма · ${group.currency==='RUB'?'₽':'$'} <strong>${esc(usageCost(group.cost,group.currency,true))}</strong></p>`).join('')}
     ${hasTokens?`<p>Входные · выходные <strong>${nf(total.input)} · ${nf(total.output)}</strong></p>`:''}
-    ${rows.map(row=>`<div class="router-cost-row"><div><strong>${esc(taskLabel(row))}</strong><small>${esc(row.model)} · ${nf(row.requests)} зап.</small></div><b>${esc(usageCost(row.cost,true))}</b></div>`).join('')}
+    ${rows.map(row=>`<div class="router-cost-row"><div><strong>${esc(taskLabel(row))}</strong><small>${esc(aiProviderName(row.provider||'openrouter'))} · ${esc(row.model)} · ${nf(row.requests)} зап.</small></div><b>${esc(usageCost(row.cost,currencyOf(row),true))}</b></div>`).join('')}
    </div>
   </details>`:'<p class="router-feedback">За этот период запросов в журнале нет.</p>';
  return `<section class="router-card router-usage" aria-labelledby="router-usage-title">
@@ -2041,7 +2055,7 @@ function aiUsage(){
 }
 function aiSettings(){
  const connected=loggedIn&&serverReady&&!offlineMode;
- return `${top('Профиль','settingsBack')}<h1>ИИ и OpenRouter</h1>${serverMode?`${aiBalanceCard()}${aiUsage()}
+ return `${top('Профиль','settingsBack')}<h1>ИИ и расходы</h1>${serverMode?`${aiBalanceCard()}${aiUsage()}
  <section class="router-card router-connection">
   <div class="router-section-head"><h2>Подключение</h2>${connected?'<span class="router-connected"><i></i> Подключено</span>':''}</div>
   <small class="router-status">${esc(serverStatus())}</small>
@@ -2136,11 +2150,11 @@ const onboardingQuestions=[['goal','Какой результат ты хоче�
 function onboardingData(){return settingsRead('onboardingDraft',{step:'welcome',person:settingsRead('person',{}),answers:{},index:0});}
 function onboardingSave(d){return settingsWrite('onboardingDraft',d);}
 function onboardingGo(page){const d=onboardingData();d.step=page;if(onboardingSave(d))go(page);}
-function onboardingWelcome(){return `<div class="onboarding-hero"><span class="coach-avatar">F.</span><span class="eyebrow accent">ПЕРСОНАЛЬНЫЙ ТРЕНЕР</span><h1>Тренируйся с пониманием.</h1><p class="muted">FORMA помогает выстроить программу, выполнять тренировки и корректировать нагрузку на основе твоих результатов.</p></div><div class="onboarding-steps"><div><strong>01</strong><span>Знакомство и цели</span></div><div><strong>02</strong><span>Индивидуальный план</span></div><div><strong>03</strong><span>Тренировки и анализ</span></div></div><small>Пока доступен прототип. Настоящее интервью с ИИ появится после подключения OpenRouter.</small>`;}
+function onboardingWelcome(){return `<div class="onboarding-hero"><span class="coach-avatar">F.</span><span class="eyebrow accent">ПЕРСОНАЛЬНЫЙ ТРЕНЕР</span><h1>Тренируйся с пониманием.</h1><p class="muted">FORMA помогает выстроить программу, выполнять тренировки и корректировать нагрузку на основе твоих результатов.</p></div><div class="onboarding-steps"><div><strong>01</strong><span>Знакомство и цели</span></div><div><strong>02</strong><span>Индивидуальный план</span></div><div><strong>03</strong><span>Тренировки и анализ</span></div></div><small>Пока доступен прототип. Настоящее интервью с ИИ появится после подключения ИИ.</small>`;}
 function onboardingBasic(){const d=onboardingData(),a=d.person||{};return `${top('Назад','onboardWelcome')}<span class="eyebrow accent">ШАГ 1 ИЗ 4</span><h1>Немного о тебе</h1><p class="muted">Основные параметры нужны для дальнейшего знакомства с тренером.</p>${fieldText('Имя (необязательно)','obName',a.name)}${fieldText('Возраст','obAge',a.age,'number','min="18" max="100" required')}${fieldText('Рост, см','obHeight',a.height,'number','min="100" max="250" required')}${fieldText('Вес, кг','obWeight',a.weight,'number','min="25" max="350" step="0.1" required')}<label class="field">Пол<select id="obSex"><option value="">Не указан</option>${['Мужской','Женский','Другой'].map(x=>`<option ${a.sex===x?'selected':''}>${x}</option>`).join('')}</select></label><small>Данные остаются на устройстве до подключения сервера и подтверждения передачи.</small>`;}
 function onboardingInterview(){const d=onboardingData(),i=d.index||0,q=onboardingQuestions[i];return `<div class="topbar"><button class="back" data-act="obPrevQuestion">${icon('left',true)} Назад</button></div><span class="eyebrow accent">ШАГ 2 ИЗ 4 · ВОПРОС ${i+1} ИЗ ${onboardingQuestions.length}</span><div class="session-progress"><span style="width:${100*(i+1)/onboardingQuestions.length}%"></span></div><div class="row"><span class="coach-avatar">F.</span><strong>Знакомство с тренером</strong></div><h1 style="font-size:27px">${q[1]}</h1><p class="muted">${q[2]}</p><label class="field"><textarea id="obAnswer" rows="6" placeholder="Ответ своими словами…">${esc(d.answers?.[q[0]]||'')}</textarea></label><small>Сейчас это фиксированное интервью. ИИ не задаёт уточняющих вопросов до подключения.</small>`;}
 function onboardingReview(){const d=onboardingData(),a=d.person||{};return `${top('Назад','obReviewBack')}<span class="eyebrow accent">ШАГ 3 ИЗ 4</span><h1>Проверь данные</h1><p class="muted">Убедись, что тренер получит правильный контекст.</p><div class="note"><strong>${esc(a.name||'Мой профиль')}</strong><p>${esc(a.age)} лет · ${esc(a.height)} см · ${esc(a.weight)} кг · ${esc(a.sex||'Пол не указан')}</p><button class="link" data-act="onboardBasic">Изменить параметры</button></div>${onboardingQuestions.map((q,i)=>`<section class="review-answer"><div class="row between"><strong>${q[1]}</strong><button class="link" data-act="obEditAnswer" data-value="${i}">Изменить</button></div><p>${esc(d.answers?.[q[0]]||'Не указано')}</p></section>`).join('')}<small>Подтверждение сохраняет профиль локально, но не отправляет личные сведения в интернет.</small>`;}
-function onboardingPlan(){return `${top('Назад','obReview')}<span class="eyebrow accent">ШАГ 4 ИЗ 4</span><h1>Профиль готов</h1><div class="note"><h2>${serverMode?'Передай профиль тренеру':'Ожидаем подключения ИИ'}</h2>${serverMode?primary('Передать профиль','syncProfile'):''}<p>Для индивидуального плана нужен работающий OpenRouter. Пока персональная программа не создана.</p></div><p class="muted">Можно открыть демонстрационный режим, чтобы проверить интерфейс. Его программа не рассчитана по твоим ответам.</p>`;}
+function onboardingPlan(){return `${top('Назад','obReview')}<span class="eyebrow accent">ШАГ 4 ИЗ 4</span><h1>Профиль готов</h1><div class="note"><h2>${serverMode?'Передай профиль тренеру':'Ожидаем подключения ИИ'}</h2>${serverMode?primary('Передать профиль','syncProfile'):''}<p>Для индивидуального плана нужно подключение к ИИ. Пока персональная программа не создана.</p></div><p class="muted">Можно открыть демонстрационный режим, чтобы проверить интерфейс. Его программа не рассчитана по твоим ответам.</p>`;}
 function obCaptureBasic(){const d=onboardingData();d.person={...d.person,name:val('obName'),age:val('obAge'),height:val('obHeight'),weight:val('obWeight'),sex:val('obSex')};return d;}
 function obCaptureAnswer(){const d=onboardingData(),q=onboardingQuestions[d.index||0];d.answers={...d.answers,[q[0]]:val('obAnswer')};return d;}
 function obNext(){if(state.page==='onboardingBasic'){for(const id of ['obAge','obHeight','obWeight']){const el=document.getElementById(id);if(!el.checkValidity()){el.reportValidity();return}}const d=obCaptureBasic();d.step='onboardingInterview';d.index=0;if(onboardingSave(d))go(d.step);return}if(state.page==='onboardingInterview'){const d=obCaptureAnswer();if(!d.answers[onboardingQuestions[d.index||0][0]]){alert('Напиши короткий ответ.');return}if(d.index>=onboardingQuestions.length-1||d.editing){d.step='onboardingReview';d.editing=false}else d.index++;if(onboardingSave(d))go(d.step);return}if(state.page==='onboardingReview'){const d=onboardingData(),a=d.person,b=d.answers;if(!settingsWrite('person',{...a,goal:b.goal,experience:b.experience,limits:b.limits,lifestyle:b.lifestyle,schedule:b.schedule,equipment:b.equipment}))return;d.step='onboardingPlan';if(onboardingSave(d))go(d.step)}}
@@ -2436,7 +2450,7 @@ function go(p,fresh=false){
 }
 function appHeader(){
  const profileAvailable=!['startupPage','loginPage'].includes(state.page)&&(!serverMode||loggedIn||offlineMode);
- return `<header class="app-header"><span class="brand">FORMA <small>1.0.17</small></span><div class="app-header-actions">${themeButton()}${profileAvailable?`<button class="profile" data-act="profile" ${state.page==='profile'?'aria-current="page"':''}>Профиль</button>`:''}</div></header>`;
+ return `<header class="app-header"><span class="brand">FORMA <small>1.0.18</small></span><div class="app-header-actions">${themeButton()}${profileAvailable?`<button class="profile" data-act="profile" ${state.page==='profile'?'aria-current="page"':''}>Профиль</button>`:''}</div></header>`;
 }
 function openProfile(){
  if(state.page==='profile')return;
@@ -2492,7 +2506,7 @@ async function bootForma(){
   // Resolve authentication and the program before loading nonessential chat data.
   const info=await api('status','GET',undefined,undefined,8000);
   if(await reconcileDataEpoch(info.data_epoch)){location.reload();return}
-  loggedIn=true;serverReady=info.connected;serverModel=info.model;offlineMode=false;
+  loggedIn=true;serverReady=info.connected;serverModel=info.model;serverProvider=info.provider||'openrouter';offlineMode=false;
   await resumeFirst();
   if(activePlan)loadConfirmedProfile().catch(()=>{});
   restoreWorkoutDraft(true);
@@ -2508,7 +2522,7 @@ window.addEventListener('offline',()=>{if(serverMode&&activePlan)offlineMode=tru
 window.addEventListener('online',async()=>{if(offlineMode){try{const info=await api('status','GET',undefined,undefined,8000);if(await reconcileDataEpoch(info.data_epoch)){location.reload();return}
   serverReady=info.connected;
   const remote=await api('plan/active','GET',undefined,undefined,8000);
-  loggedIn=true;serverModel=info.model;offlineMode=false;planIssues=remote.issues||[];
+  loggedIn=true;serverModel=info.model;serverProvider=info.provider||'openrouter';offlineMode=false;planIssues=remote.issues||[];
   if(!workoutDraftStage){applyPlan(remote.plan);if(!remote.plan)await resumeFirst();else render(true)}
   updateSyncLabel();loadServer().catch(()=>{});
  }catch(e){
