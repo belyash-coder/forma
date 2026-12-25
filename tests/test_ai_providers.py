@@ -54,7 +54,7 @@ class ProviderTests(unittest.TestCase):
             self.assertIn('<meta name="forma-server" content="server">',response.text)
             self.assertNotIn('<meta name="forma-server" content="demo">',response.text)
             self.assertEqual(response.headers["Cache-Control"],"no-store")
-            self.assertIn("1.0.19",response.text)
+            self.assertIn("1.0.20",response.text)
             self.assertEqual(client.get("/api/status").status_code,401)
 
     def test_authenticated_status(self):
@@ -133,3 +133,102 @@ class ProviderTests(unittest.TestCase):
                 self.assertEqual(post.call_args.args[0],endpoint)
                 self.assertEqual(post.call_args.kwargs["json"]["usage"],{"include":True})
                 self.assertEqual(post.call_args.kwargs["headers"]["Authorization"],"Bearer old-key")
+
+    def _coach_test_plan(self):
+        day=0
+        return {"proposal_id":"synthetic-plan","explanation":"test",
+                "days":[{"day":day,"title":"Верх","minutes":50,
+                         "exercises":[{"id":"press","name":"Жим сидя","name_ru":"Жим сидя",
+                                       "sets":3,"mode":"reps","reps":10,"reps_max":12,
+                                       "rest":90,"seconds":None}]}]}
+
+    def _coach_test_catalog(self):
+        return {
+            "press":{"name_en":"Machine chest press","equipment":"machine","primary_muscles":["pectoralis_major"]},
+            "curl":{"name_en":"Cable biceps curl","equipment":"cable","primary_muscles":["biceps_brachii"]},
+            "barbell":{"name_en":"Barbell biceps curl","equipment":"barbell","primary_muscles":["biceps_brachii"]},
+            "row":{"name_en":"Seated cable row","equipment":"cable","primary_muscles":["latissimus_dorsi"]},
+            **{f"other-{i}":{"name_en":f"Cable triceps pushdown variation {i}",
+                            "equipment":"cable","primary_muscles":["triceps_brachii"]} for i in range(100)}
+        }
+
+    def _seed_coach_test_plan(self):
+        from contextlib import closing
+        with closing(self.server.db()) as con, con:
+            self.server.save_value(con,"active_plan",self._coach_test_plan())
+            self.server.save_value(con,"profile",{"equipment":"блочный тренажёр; тренажёры"})
+
+    def test_training_chat_does_not_load_or_send_catalog(self):
+        s=self.server
+        with tempfile.TemporaryDirectory() as tmp, patch.object(s,"DATA",Path(tmp)):
+            self._seed_coach_test_plan()
+            with patch.object(s,"catalog_rows",side_effect=AssertionError("Ordinary chat must not read catalog")), \
+                 patch.object(s,"structured",return_value=s.CoachRoutingReply(answer="Ближайшая тренировка в понедельник.")) as call:
+                result=self.client.post("/api/chat",headers=self.headers,
+                     json={"id":"simple-chat","topic":"training","text":"Когда ближайшая тренировка?"})
+            self.assertEqual(result.status_code,200,result.text)
+            self.assertIsNone(result.json()["proposal"])
+            call.assert_called_once()
+            self.assertNotIn("catalog",call.call_args.args[1])
+            self.assertIn("active_plan",call.call_args.args[1])
+            self.assertIn("recent_workouts",call.call_args.args[1])
+
+    def test_add_and_replace_keep_proposal_validation_and_bounded_catalog(self):
+        s=self.server
+        for action,target in [("add","D0"),("replace","T0E0")]:
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as tmp, patch.object(s,"DATA",Path(tmp)):
+                self._seed_coach_test_plan()
+                route=s.CoachRoutingReply(answer="Ищу вариант.",catalog_request=s.CoachCatalogRequest(
+                    action=action,target=target,query="cable biceps curl biceps_brachii"))
+                def reply(prompt,data,schema,*args):
+                    if schema is s.CoachRoutingReply:
+                        self.assertNotIn("catalog",data)
+                        return route
+                    items=data["catalog"].splitlines()
+                    self.assertLessEqual(len(items),32)
+                    self.assertFalse(any("Barbell" in x or "Machine chest press" in x for x in items))
+                    choice=next(x for x in items if "|Cable biceps curl|" in x)
+                    alias=choice.split("|")[0]
+                    self.assertEqual(data["catalog_request"]["target"],target)
+                    return s.CoachReply(answer="Добавлю после подтверждения.",change=s.CoachChange(
+                        action=action,target=target,replacement=alias,name_ru="Сгибание рук на блоке",
+                        sets=2,reps=10,reps_max=12,mode="reps",rest=60,reason="Тестовая дозировка"))
+                with patch.object(s,"catalog_rows",return_value=self._coach_test_catalog()), \
+                     patch.object(s,"translated_cards",return_value={}), \
+                     patch.object(s,"structured",side_effect=reply) as call:
+                    question="Добавь бицепс" if action=="add" else "Замени жим на упражнение для бицепса"
+                    result=self.client.post("/api/chat",headers=self.headers,
+                        json={"id":"change-chat","topic":"training","text":question})
+                self.assertEqual(result.status_code,200,result.text)
+                self.assertEqual(call.call_count,2)
+                proposal=result.json()["proposal"]
+                self.assertIsNotNone(proposal,result.text)
+                self.assertEqual(proposal["action"],action)
+                self.assertEqual(proposal["status"],"pending")
+                self.assertEqual(proposal["after"]["id"],"curl")
+                from contextlib import closing
+                with closing(s.db()) as con:
+                    self.assertEqual(s.record_value(con,"active_plan"),self._coach_test_plan())
+
+    def test_route_without_match_does_not_offer_invented_exercise(self):
+        s=self.server
+        route=s.CoachRoutingReply(answer="Ищу вариант.",catalog_request=s.CoachCatalogRequest(
+            action="add",target="D0",query="zzzznotavailable"))
+        with patch.object(s,"catalog_rows",return_value=self._coach_test_catalog()), \
+             patch.object(s,"structured",return_value=route) as call:
+            reply,aliases=s.coach_reply_with_catalog("test",{"question":"Добавь упражнение"},
+                self._coach_test_plan(),{"equipment":"блочный тренажёр; тренажёры"},{"D0":0},{}, "training")
+        self.assertIsNone(reply.change)
+        self.assertEqual(aliases,{})
+        call.assert_called_once()
+
+    def test_adjustment_does_not_lookup_catalog(self):
+        s=self.server
+        change=s.CoachChange(action="adjust",target="T0E0",sets=2,reason="Уменьшить объём")
+        with patch.object(s,"catalog_rows",side_effect=AssertionError("No catalog for adjustment")), \
+             patch.object(s,"structured",return_value=s.CoachRoutingReply(answer="Уменьшим подходы",change=change)) as call:
+            reply,aliases=s.coach_reply_with_catalog("test",{"question":"Уменьши подходы"},
+                self._coach_test_plan(),{},{"D0":0},{"T0E0":(0,0)},"training")
+        self.assertEqual(reply.change.action,"adjust")
+        self.assertEqual(aliases,{})
+        call.assert_called_once()
